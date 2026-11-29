@@ -1939,3 +1939,82 @@ func TestUnarchive(t *testing.T) {
 		t.Fatalf("unarchive a missing session: %v", err)
 	}
 }
+
+// reopenHarness is the fake with a mode it takes only as it starts, as
+// Cursor's Yolo, a flag of its command; it sends the options each runtime
+// opens with.
+type reopenHarness struct {
+	fake.Harness
+	opened chan harness.OpenOptions
+}
+
+func (h reopenHarness) Probe(ctx context.Context) model.HarnessInfo {
+	info := h.Harness.Probe(ctx)
+	info.Modes = append(info.Modes, model.Choice{ID: "yolo", Name: "Yolo"})
+	return info
+}
+
+func (h reopenHarness) Open(ctx context.Context, o harness.OpenOptions) (harness.Runtime, error) {
+	h.opened <- o
+	rt, err := h.Harness.Open(ctx, o)
+	if err != nil {
+		return nil, err
+	}
+	return reopenRuntime{rt, o.Mode == "yolo"}, nil
+}
+
+type reopenRuntime struct {
+	harness.Runtime
+	yolo bool
+}
+
+func (r reopenRuntime) SetMode(ctx context.Context, mode string) error {
+	if (mode == "yolo") != r.yolo {
+		return harness.ErrReopen
+	}
+	return r.Runtime.SetMode(ctx, mode)
+}
+
+// A mode the agent takes only as it starts stops it, and the next prompt
+// resumes the session in it; not during a turn, which stopping would end.
+func TestSetModeReopens(t *testing.T) {
+	t.Parallel()
+	h := reopenHarness{opened: make(chan harness.OpenOptions, 4)}
+	e := newEnvAt(t, t.TempDir(), false, h)
+	s := e.create(CreateSessionParams{Mode: "ask", Prompt: "hi"})
+	e.waitTurn(s.ID, 1)
+	if o := <-h.opened; o.Mode != "ask" {
+		t.Errorf("first open: mode %q", o.Mode)
+	}
+
+	if err := e.o.SetMode(bg, s.ID, "yolo"); err != nil {
+		t.Fatal(err)
+	}
+	if sess := e.session(s.ID); sess.Mode != "yolo" || sess.Status != model.SessionIdle {
+		t.Errorf("session = %s, %s", sess.Mode, sess.Status)
+	}
+	e.prompt(s.ID, "again", "")
+	if turn := e.waitTurn(s.ID, 2); turn.Status != model.TurnCompleted {
+		t.Errorf("turn 2 = %s", turn.Status)
+	}
+	if o := <-h.opened; o.Mode != "yolo" || o.ResumeID != "fake-"+s.ID {
+		t.Errorf("reopened: mode %q, resume %q", o.Mode, o.ResumeID)
+	}
+
+	e.prompt(s.ID, "slow reply with many words", "")
+	e.waitFor("streaming", func() bool { return len(byKind(e.items(s.ID), model.ItemAssistantMessage)) == 3 })
+	if err := e.o.SetMode(bg, s.ID, "ask"); CodeOf(err) != CodeConflict {
+		t.Errorf("during a turn: %v", err)
+	}
+	if turn := e.waitTurn(s.ID, 3); turn.Status != model.TurnCompleted {
+		t.Errorf("turn 3 = %s", turn.Status)
+	}
+	if m := e.session(s.ID).Mode; m != "yolo" {
+		t.Errorf("mode = %s", m)
+	}
+	select {
+	case o := <-h.opened:
+		t.Errorf("opened again: %+v", o)
+	default:
+	}
+}

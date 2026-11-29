@@ -218,6 +218,9 @@ type Runtime interface {
 	Prompt(ctx context.Context, in Input) error
 	Interrupt(ctx context.Context) error
 	Respond(ctx context.Context, approvalID string, r Response) error
+	// SetMode changes the session's mode. ErrReopen says the agent takes
+	// it only as it starts: the session stops the agent, and the next
+	// prompt resumes it in that mode.
 	SetMode(ctx context.Context, mode string) error
 	Close() error
 }
@@ -358,6 +361,10 @@ type Overlayer interface {
 }
 
 var ErrUnsupported = errors.New("not supported by this harness")
+
+// ErrReopen is SetMode's answer for a mode the agent takes only when it
+// starts, such as Cursor's Run Everything, a flag of its command.
+var ErrReopen = errors.New("the agent takes this mode when it starts")
 
 // Registry holds the configured harnesses and caches probe results.
 type Registry struct {

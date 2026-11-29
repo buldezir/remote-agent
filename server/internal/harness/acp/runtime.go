@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -39,8 +40,14 @@ type runtime struct {
 	closing atomic.Bool
 	loading atomic.Bool
 
+	// rad's names for the agent's modes, if it has its own, and the flags
+	// the agent started with, which a mode may need (ErrReopen).
+	modes *modeMap
+	flags []string
+
 	mu           sync.Mutex
-	mode         string
+	mode         string            // the agent's own
+	reported     string            // the last mode reported, as rad names it
 	configs      map[string]string // category -> config option id
 	options      []configOption
 	models       *modelState
@@ -286,7 +293,18 @@ func valueParam(v string, keys ...string) string {
 	return ""
 }
 
+// SetMode takes a mode as rad names it. One whose flags the agent didn't
+// start with, as Cursor's Yolo, needs it started again.
 func (r *runtime) SetMode(ctx context.Context, mode string) error {
+	want := r.modes.native(mode)
+	if !slices.Equal(want.flags, r.flags) {
+		return harness.ErrReopen
+	}
+	return r.setNative(ctx, want.mode)
+}
+
+// setNative sets one of the agent's own modes.
+func (r *runtime) setNative(ctx context.Context, mode string) error {
 	err := r.setConfig(ctx, "mode", mode)
 	if err == harness.ErrUnsupported {
 		cctx, cancel := context.WithTimeout(ctx, 15*time.Second)
@@ -300,13 +318,19 @@ func (r *runtime) SetMode(ctx context.Context, mode string) error {
 	return nil
 }
 
+// setMode records the agent's own mode, and reports it as rad names it.
 func (r *runtime) setMode(mode string) {
+	if mode == "" {
+		return
+	}
+	named := r.modes.radMode(mode, r.flags)
 	r.mu.Lock()
-	changed := mode != "" && mode != r.mode
 	r.mode = mode
+	changed := named != r.reported
+	r.reported = named
 	r.mu.Unlock()
 	if changed {
-		r.emit(harness.ModeChanged{Mode: mode})
+		r.emit(harness.ModeChanged{Mode: named})
 	}
 }
 

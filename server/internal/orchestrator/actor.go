@@ -1097,14 +1097,31 @@ func (a *actor) cancelQueued(ctx context.Context, itemID string) error {
 
 func (a *actor) setMode(ctx context.Context, mode string) error {
 	a.mu.Lock()
-	defer a.mu.Unlock()
+	var stale harness.Runtime
 	if a.rt != nil {
-		if err := a.rt.SetMode(ctx, mode); err != nil {
+		err := a.rt.SetMode(ctx, mode)
+		switch {
+		case errors.Is(err, harness.ErrReopen):
+			// The agent takes the mode as it starts: stop it, and the next
+			// prompt resumes the session in it. Not while it works, which
+			// stopping would end.
+			if a.turn != nil || len(a.approvals) > 0 || len(a.sess.BackgroundTasks) > 0 {
+				a.mu.Unlock()
+				return errorf(CodeConflict, "the agent takes this mode when it starts again, which it can't while it works: change it once the turn ends")
+			}
+			stale = a.detachLocked("mode " + mode)
+		case err != nil:
+			a.mu.Unlock()
 			return err
 		}
 	}
 	a.sess.Mode = mode
-	return a.write(ctx, a.putSession)
+	err := a.write(ctx, a.putSession)
+	a.mu.Unlock()
+	if stale != nil {
+		stale.Close()
+	}
+	return err
 }
 
 func (a *actor) archive(ctx context.Context, removeWorktree bool) error {

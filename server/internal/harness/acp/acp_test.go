@@ -3,6 +3,7 @@ package acp
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -247,6 +248,108 @@ func TestProbeCursorModels(t *testing.T) {
 		if efforts[id] != want {
 			t.Errorf("%s efforts = %q, want %q", id, efforts[id], want)
 		}
+	}
+}
+
+// openCursor opens a recorded Cursor through a link named as its command,
+// which gives it rad's modes for Cursor.
+func openCursor(t *testing.T, transcript, mode string) (*Harness, *runtime) {
+	t.Helper()
+	root := t.TempDir()
+	cwd := filepath.Join(root, "acp-rec", "ws4")
+	if err := os.MkdirAll(cwd, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	exe, env := replaytest.Command(t, transcript, root)
+	link := filepath.Join(t.TempDir(), "cursor-agent")
+	if err := os.Symlink(exe, link); err != nil {
+		t.Fatal(err)
+	}
+	h := New(config.ACPAgent{ID: "cursor", Command: link, Args: []string{"acp"}, Env: env})
+	rt, err := h.Open(context.Background(), harness.OpenOptions{SessionID: "local", Cwd: cwd, Mode: mode})
+	if err != nil {
+		t.Fatalf("open: %v", err)
+	}
+	return h, rt.(*runtime)
+}
+
+func modesOf(evs []harness.Event) []string {
+	var out []string
+	for _, ev := range evs {
+		if m, ok := ev.(harness.ModeChanged); ok {
+			out = append(out, m.Mode)
+		}
+	}
+	return out
+}
+
+// rad gives Cursor the modes it gives Claude Code and Codex: Yolo, its
+// default, is Cursor's Agent mode started with --force; Auto is its Agent
+// mode, which asks; Plan is its Plan mode.
+func TestCursorModes(t *testing.T) {
+	var info model.HarnessInfo
+	New(config.ACPAgent{ID: "cursor", Command: "/usr/local/bin/cursor-agent", Args: []string{"acp"}}).Overlay(&info)
+	var ids []string
+	for _, m := range info.Modes {
+		ids = append(ids, m.ID)
+	}
+	if !slices.Equal(ids, []string{"yolo", "plan", "auto"}) || info.DefaultMode != "yolo" || info.AgentMode != "auto" || !info.Caps.SetMode {
+		t.Errorf("modes %v, default %q, agents' %q, caps %+v", ids, info.DefaultMode, info.AgentMode, info.Caps)
+	}
+	h := New(config.ACPAgent{ID: "cursor", Command: "agent", Args: []string{"acp"}})
+	for mode, want := range map[string]string{"yolo": "--force acp", "auto": "acp", "plan": "acp", "ask": "acp"} {
+		if got := strings.Join(h.spec("/w", cursorModes.native(mode).flags...).Args, " "); got != want {
+			t.Errorf("%s: args %q, want %q", mode, got, want)
+		}
+	}
+	// Other agents keep their own modes.
+	info = model.HarnessInfo{}
+	New(config.ACPAgent{ID: "opencode", Command: "opencode"}).Overlay(&info)
+	if info.Modes != nil || info.DefaultMode != "" {
+		t.Errorf("opencode = %+v", info)
+	}
+}
+
+// A session opened in Plan sets Cursor's mode; Plan to Auto stays in the
+// process, while Yolo, a flag of the command, needs Cursor started again.
+func TestCursorModeChanges(t *testing.T) {
+	_, r := openCursor(t, "testdata/cursor-modes.ndjson", "plan")
+	if !slices.Equal(r.flags, nil) {
+		t.Errorf("flags = %v", r.flags)
+	}
+	ctx := context.Background()
+	if err := r.SetMode(ctx, "auto"); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.SetMode(ctx, "yolo"); !errors.Is(err, harness.ErrReopen) {
+		t.Errorf("auto to yolo: %v", err)
+	}
+	if got := modesOf(replaytest.CloseClean(t, r)); !slices.Equal(got, []string{"plan", "auto"}) {
+		t.Errorf("modes = %v", got)
+	}
+}
+
+// Yolo, the default, starts Cursor with --force and reports Cursor's Agent
+// mode as Yolo.
+func TestCursorYolo(t *testing.T) {
+	_, r := openCursor(t, "testdata/cursor-modes.ndjson", "")
+	if !slices.Equal(r.flags, []string{"--force"}) {
+		t.Errorf("flags = %v", r.flags)
+	}
+	ctx := context.Background()
+	for _, mode := range []string{"auto", "plan"} {
+		if err := r.SetMode(ctx, mode); !errors.Is(err, harness.ErrReopen) {
+			t.Errorf("yolo to %s: %v", mode, err)
+		}
+	}
+	// Should Cursor change its mode itself, it reads as rad's.
+	for _, mode := range []string{"plan", "agent"} {
+		if err := r.setNative(ctx, mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := modesOf(replaytest.CloseClean(t, r)); !slices.Equal(got, []string{"yolo", "plan", "yolo"}) {
+		t.Errorf("modes = %v", got)
 	}
 }
 

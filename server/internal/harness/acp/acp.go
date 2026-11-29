@@ -98,8 +98,10 @@ func (h *Harness) learn(f func(l *learned)) {
 
 func (h *Harness) ID() string { return "acp:" + h.agent.ID }
 
-func (h *Harness) spec(cwd string) proc.Spec {
-	return proc.Spec{Command: h.agent.Command, Args: h.agent.Args, Dir: cwd, Env: h.agent.Env}
+// spec starts the agent, with flags before the command's arguments, where
+// Cursor reads them (cursor-agent --force acp).
+func (h *Harness) spec(cwd string, flags ...string) proc.Spec {
+	return proc.Spec{Command: h.agent.Command, Args: append(slices.Clone(flags), h.agent.Args...), Dir: cwd, Env: h.agent.Env}
 }
 
 type initializeResult struct {
@@ -229,6 +231,7 @@ func (h *Harness) listModels(ctx context.Context, c *jsonrpc.Conn, auth []authMe
 // clients offer the harness's for a model without its own, which may not be
 // that model's.
 func (h *Harness) Overlay(info *model.HarnessInfo) {
+	defer h.overlayModes(info)
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	l := h.learned
@@ -246,6 +249,14 @@ func (h *Harness) Overlay(info *model.HarnessInfo) {
 	}
 	info.Caps.SetMode = len(l.Modes) > 0
 	info.Caps.ModelSelect = len(l.Models) > 0
+}
+
+// overlayModes puts rad's names for the agent's modes in info.
+func (h *Harness) overlayModes(info *model.HarnessInfo) {
+	if m := h.modeMap(); m != nil {
+		info.Modes, info.DefaultMode, info.AgentMode = m.modes, m.defaultMode, m.agentMode
+		info.Caps.SetMode = true
+	}
 }
 
 // sessionSetup is the common shape of session/new, /load and /resume results.
@@ -365,13 +376,20 @@ func isAuthError(err error) bool {
 }
 
 func (h *Harness) Open(ctx context.Context, o harness.OpenOptions) (harness.Runtime, error) {
-	spec := h.spec(o.Cwd)
+	modes := h.modeMap()
+	mode := o.Mode
+	if mode == "" && modes != nil {
+		mode = modes.defaultMode
+	}
+	want := modes.native(mode)
+	spec := h.spec(o.Cwd, want.flags...)
 	spec.DiagPath = o.DiagPath
 	p, err := proc.Start(spec)
 	if err != nil {
 		return nil, err
 	}
 	r := &runtime{h: h, p: p, cwd: o.Cwd, images: o.Images, events: make(chan harness.Event, 512),
+		modes: modes, flags: want.flags,
 		tools: map[string]*model.Item{}, perms: map[string]*permRequest{}, configs: map[string]string{}}
 	r.conn = jsonrpc.New(p, "2.0", jsonrpc.Handler{Notify: r.onNotify, Request: r.onRequest})
 	go r.conn.Run()
@@ -435,14 +453,12 @@ func (h *Harness) Open(ctx context.Context, o harness.OpenOptions) (harness.Runt
 		r.sessionID = o.ResumeID
 	}
 	r.applySetup(&setup)
-	if r.mode != "" {
-		r.emit(harness.ModeChanged{Mode: r.mode})
-	}
-	if o.Mode != "" && o.Mode != r.mode {
-		if err := r.SetMode(ictx, o.Mode); err != nil && o.Log != nil {
-			o.Log.Warn("acp: could not set mode", "mode", o.Mode, "err", err)
+	if want.mode != "" && want.mode != r.mode {
+		if err := r.setNative(ictx, want.mode); err != nil && o.Log != nil {
+			o.Log.Warn("acp: could not set mode", "mode", mode, "err", err)
 		}
 	}
+	r.setMode(r.mode) // reports the mode, named as rad does
 	if o.Model != "" {
 		if err := r.setConfig(ictx, "model", o.Model); err != nil && o.Log != nil {
 			o.Log.Warn("acp: could not set model", "model", o.Model, "err", err)
@@ -509,11 +525,19 @@ func lastLine(s string) string {
 }
 
 // knownCommands are the update and login commands of the ACP agents rad
-// knows, by the name of their command.
-var knownCommands = map[string]struct{ update, login []string }{
-	"cursor-agent": {update: []string{"update"}, login: []string{"login"}},
-	"agent":        {update: []string{"update"}, login: []string{"login"}}, // Cursor's other name
+// knows, by the name of their command, and the modes rad gives them.
+var knownCommands = map[string]struct {
+	update, login []string
+	modes         *modeMap
+}{
+	"cursor-agent": {update: []string{"update"}, login: []string{"login"}, modes: cursorModes},
+	"agent":        {update: []string{"update"}, login: []string{"login"}, modes: cursorModes}, // Cursor's other name
 	"opencode":     {update: []string{"upgrade"}},
+}
+
+// modeMap is rad's modes for the agent, if rad names its modes its own way.
+func (h *Harness) modeMap() *modeMap {
+	return knownCommands[filepath.Base(h.agent.Command)].modes
 }
 
 func (h *Harness) known() (update, login []string) {
