@@ -113,15 +113,17 @@ type initializeResult struct {
 			Resume *json.RawMessage `json:"resume"`
 		} `json:"sessionCapabilities"`
 	} `json:"agentCapabilities"`
-	AuthMethods []struct {
-		ID   string `json:"id"`
-		Name string `json:"name"`
-		Type string `json:"type"`
-	} `json:"authMethods"`
-	AgentInfo *struct {
+	AuthMethods []authMethod `json:"authMethods"`
+	AgentInfo   *struct {
 		Name    string `json:"name"`
 		Version string `json:"version"`
 	} `json:"agentInfo"`
+}
+
+type authMethod struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	Type string `json:"type"`
 }
 
 func initialize(ctx context.Context, c *jsonrpc.Conn) (*initializeResult, error) {
@@ -177,14 +179,55 @@ func (h *Harness) Probe(ctx context.Context) model.HarnessInfo {
 	// Login state is only known once a session is created; Open reports auth errors.
 	info.AuthOK = true
 	info.Caps.Resume = res.AgentCapabilities.LoadSession || res.AgentCapabilities.SessionCapabilities.Resume != nil
+	h.listModels(ctx, c, res.AuthMethods)
 	h.Overlay(&info)
 	return info
 }
 
-// Overlay adds the modes and models learned from sessions, which ACP only
-// reveals once a session exists. Efforts go on the models whose efforts are
-// known, and not on the harness: clients offer the harness's for a model
-// without its own, which may not be that model's.
+// listModelsMethod is Cursor's request for every model with its settings,
+// as a session would list them were it on that model. It needs no session
+// and leaves Cursor's own settings as they are.
+const listModelsMethod = "cursor/list_available_models"
+
+// listModels learns the models and each model's efforts from agents that
+// list them without a session, as Cursor does. Others don't know the
+// method, and keep what their sessions revealed.
+func (h *Harness) listModels(ctx context.Context, c *jsonrpc.Conn, auth []authMethod) {
+	var res struct {
+		Models []struct {
+			Value         string         `json:"value"`
+			Name          string         `json:"name"`
+			ConfigOptions []configOption `json:"configOptions"`
+		} `json:"models"`
+	}
+	err := c.Call(ctx, listModelsMethod, map[string]any{}, &res)
+	if err != nil && isAuthError(err) && len(auth) > 0 {
+		if c.Call(ctx, "authenticate", map[string]any{"methodId": auth[0].ID}, nil) != nil {
+			return
+		}
+		err = c.Call(ctx, listModelsMethod, map[string]any{}, &res)
+	}
+	if err != nil || len(res.Models) == 0 {
+		return
+	}
+	h.learn(func(l *learned) {
+		l.Models, l.Efforts = nil, map[string][]model.Choice{}
+		for _, m := range res.Models {
+			l.Models = append(l.Models, model.Choice{ID: m.Value, Name: m.Name})
+			var efforts []model.Choice
+			if e, ok := effortOption(m.ConfigOptions); ok {
+				efforts = e.efforts()
+			}
+			l.Efforts[m.Value] = efforts
+		}
+	})
+}
+
+// Overlay adds the modes and models learned from sessions, which ACP
+// otherwise reveals only once a session exists, or from Cursor's list.
+// Efforts go on the models whose efforts are known, and not on the harness:
+// clients offer the harness's for a model without its own, which may not be
+// that model's.
 func (h *Harness) Overlay(info *model.HarnessInfo) {
 	h.mu.Lock()
 	defer h.mu.Unlock()

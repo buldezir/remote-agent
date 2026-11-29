@@ -215,6 +215,41 @@ func TestReplayCursorModelAndEffort(t *testing.T) {
 	replaytest.CloseClean(t, rt)
 }
 
+// Cursor lists every model with its settings without a session, so a probe
+// offers them all, each with its own efforts.
+func TestProbeCursorModels(t *testing.T) {
+	exe, env := replaytest.Command(t, "testdata/cursor-list-models.ndjson", t.TempDir())
+	h := New(config.ACPAgent{ID: "cursor", Command: exe, Args: []string{"acp"}, Env: env})
+	info := h.Probe(context.Background())
+	if !info.Installed || info.Version != "2026.11.22-e9042b2" || !info.Caps.ModelSelect || info.Efforts != nil {
+		t.Fatalf("probe = %+v", info)
+	}
+	efforts := map[string]string{}
+	names := map[string]string{}
+	for _, m := range info.Models {
+		var ids []string
+		for _, e := range m.Efforts {
+			ids = append(ids, e.ID)
+		}
+		efforts[m.ID], names[m.ID] = strings.Join(ids, " "), m.Name
+	}
+	if len(info.Models) != 49 || info.Models[0].ID != "default" || names["default"] != "Auto" || names["claude-opus-5-5"] != "Claude Opus 5.5" {
+		t.Errorf("%d models, first %+v, names %v", len(info.Models), info.Models[0], names)
+	}
+	for id, want := range map[string]string{
+		"default":         "",
+		"grok-4.7":        "low medium high xhigh",
+		"claude-opus-5":   "low medium high xhigh max", // beside its thinking switch
+		"claude-sonnet-4": "",                          // only the switch
+		"gpt-5.5":         "none low medium high extra-high",
+		"kimi-k3":         "low high max",
+	} {
+		if efforts[id] != want {
+			t.Errorf("%s efforts = %q, want %q", id, efforts[id], want)
+		}
+	}
+}
+
 // Cursor's Claude models have a thinking switch beside the effort, and
 // some only the switch, which is no effort.
 func TestEffortOption(t *testing.T) {
