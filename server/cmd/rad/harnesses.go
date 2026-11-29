@@ -1,6 +1,8 @@
 package main
 
 import (
+	"path/filepath"
+
 	"remote-agent/internal/config"
 	"remote-agent/internal/harness"
 	"remote-agent/internal/harness/acp"
@@ -17,7 +19,9 @@ func harnessesFor(cfg *config.Config) []harness.Harness {
 		pi.New(cfg.HarnessCmd("pi")),
 	}
 	for _, a := range cfg.ACP {
-		hs = append(hs, acp.New(a))
+		// The models and efforts its sessions reported, for the pickers
+		// before its first session after a restart.
+		hs = append(hs, acp.New(a).WithCache(filepath.Join(cfg.DataDir, "acp-"+a.ID+".json")))
 	}
 	return hs
 }

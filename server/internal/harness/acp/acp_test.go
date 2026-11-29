@@ -2,6 +2,7 @@ package acp
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -23,7 +24,7 @@ func TestMain(m *testing.M) {
 const prompt = "Create hello.txt containing hi, then reply with one short sentence."
 
 // openReplay also returns the diag log, which records what the adapter sent.
-func openReplay(t *testing.T, id, transcript, ws string) (*Harness, harness.Runtime, string) {
+func openReplay(t *testing.T, id, transcript, ws string, opts ...func(*harness.OpenOptions)) (*Harness, harness.Runtime, string) {
 	t.Helper()
 	root := t.TempDir()
 	cwd := filepath.Join(root, ws)
@@ -33,9 +34,13 @@ func openReplay(t *testing.T, id, transcript, ws string) (*Harness, harness.Runt
 	exe, env := replaytest.Command(t, transcript, root)
 	h := New(config.ACPAgent{ID: id, Command: exe, Args: []string{"acp"}, Env: env})
 	diag := filepath.Join(t.TempDir(), "diag.ndjson")
-	rt, err := h.Open(context.Background(), harness.OpenOptions{SessionID: "local", Cwd: cwd,
+	o := harness.OpenOptions{SessionID: "local", Cwd: cwd,
 		Instructions: "Show images as Markdown.", DiagPath: diag,
-		MCP: &harness.MCPServer{URL: "http://127.0.0.1:7421/v1/mcp", Token: "secret-token", Command: []string{"/bin/rad", "mcp"}}})
+		MCP: &harness.MCPServer{URL: "http://127.0.0.1:7421/v1/mcp", Token: "secret-token", Command: []string{"/bin/rad", "mcp"}}}
+	for _, f := range opts {
+		f(&o)
+	}
+	rt, err := h.Open(context.Background(), o)
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
@@ -149,6 +154,130 @@ func TestReplayCursor(t *testing.T) {
 		t.Errorf("model = %v, want %v", got, want)
 	}
 	replaytest.CloseClean(t, rt)
+}
+
+// With the parameterized picker, Cursor lists models by name and each
+// model's effort as an option of its own, which rad sets after the model.
+func TestReplayCursorModelAndEffort(t *testing.T) {
+	h, rt, diag := openReplay(t, "cursor", "testdata/cursor-models.ndjson", "acp-rec/ws3", func(o *harness.OpenOptions) {
+		o.Model, o.Effort = "grok-4.7", "low"
+	})
+	turn := replaytest.RunTurn(t, rt, "Reply with just OK.", allowOnce)
+	if got := texts(turn.ItemsOf(model.ItemAssistantMessage)); !slices.Equal(got, []string{"OK"}) {
+		t.Errorf("assistant = %q", got)
+	}
+
+	_, sent := replaytest.Diag(t, diag)
+	var sets []string
+	for _, f := range sent {
+		params, _ := f["params"].(map[string]any)
+		switch f["method"] {
+		case "initialize":
+			if meta := fmt.Sprint(params["clientCapabilities"].(map[string]any)["_meta"]); meta != "map[parameterizedModelPicker:true]" {
+				t.Errorf("initialize _meta = %s", meta)
+			}
+		case "session/set_config_option":
+			sets = append(sets, fmt.Sprintf("%s=%s", params["configId"], params["value"]))
+		}
+	}
+	// The effort's option is Grok 4.7's, reasoning_effort.
+	if want := []string{"model=grok-4.7", "reasoning_effort=low"}; !slices.Equal(sets, want) {
+		t.Errorf("set_config_option = %v, want %v", sets, want)
+	}
+	if got, want := turn.ModelInfos(), []harness.ModelInfo{
+		{ID: "grok-4.6", Name: "Grok 4.6", Effort: "high"},
+		{ID: "grok-4.7", Name: "Grok 4.7", Effort: "low"},
+	}; !slices.Equal(got, want) {
+		t.Errorf("model = %v, want %v", got, want)
+	}
+
+	// Both models the session was on have their efforts; the others, and the
+	// harness, none yet.
+	var info model.HarnessInfo
+	h.Overlay(&info)
+	if len(info.Models) != 49 || !info.Caps.ModelSelect || info.Efforts != nil {
+		t.Fatalf("overlay: %d models, efforts %v", len(info.Models), info.Efforts)
+	}
+	efforts := map[string]string{}
+	for _, m := range info.Models {
+		var ids []string
+		for _, e := range m.Efforts {
+			ids = append(ids, e.ID)
+		}
+		efforts[m.ID] = strings.Join(ids, " ")
+	}
+	if efforts["grok-4.7"] != "low medium high xhigh" || efforts["grok-4.6"] != "low medium high xhigh" || efforts["claude-opus-5-5"] != "" {
+		t.Errorf("efforts = %v", efforts)
+	}
+	if m := info.Models[slices.IndexFunc(info.Models, func(m model.Choice) bool { return m.ID == "grok-4.7" })]; m.Name != "Grok 4.7" || m.Efforts[3].Name != "Extra High" {
+		t.Errorf("grok-4.7 = %+v", m)
+	}
+	replaytest.CloseClean(t, rt)
+}
+
+// Cursor's Claude models have a thinking switch beside the effort, and
+// some only the switch, which is no effort.
+func TestEffortOption(t *testing.T) {
+	opus := options(t, `[{"id":"model","category":"model","currentValue":"claude-opus-5","options":[{"value":"default","name":"Auto"},{"value":"claude-opus-5","name":"Claude Opus 5"},{"value":"claude-sonnet-4","name":"Claude Sonnet 4"}]},
+		{"id":"thinking","name":"Thinking","category":"thought_level","currentValue":"true","options":[{"value":"false","name":"Off"},{"value":"true","name":"On"}]},
+		{"id":"context","name":"Context","category":"model_config","currentValue":"300k","options":[{"value":"300k","name":"300K"},{"value":"1m","name":"1M"}]},
+		{"id":"effort","name":"Effort","category":"thought_level","currentValue":"high","options":[{"value":"low","name":"Low"},{"value":"medium","name":"Medium"},{"value":"high","name":"High"},{"value":"xhigh","name":"Extra High"},{"value":"max","name":"Max"}]}]`)
+	sonnet := options(t, `[{"id":"model","category":"model","currentValue":"claude-sonnet-4","options":[{"value":"default","name":"Auto"},{"value":"claude-opus-5","name":"Claude Opus 5"},{"value":"claude-sonnet-4","name":"Claude Sonnet 4"}]},
+		{"id":"thinking","name":"Thinking","category":"thought_level","currentValue":"false","options":[{"value":"false","name":"Off"},{"value":"true","name":"On"}]}]`)
+
+	if got := configIDs(opus)["thought_level"]; got != "effort" {
+		t.Errorf("opus effort option = %q", got)
+	}
+	if got := modelInfo(opus, nil); got != (harness.ModelInfo{ID: "claude-opus-5", Name: "Claude Opus 5", Effort: "high"}) {
+		t.Errorf("opus = %+v", got)
+	}
+	if id, ok := configIDs(sonnet)["thought_level"]; ok {
+		t.Errorf("sonnet effort option = %q", id)
+	}
+	if got := modelInfo(sonnet, nil); got.Effort != "" {
+		t.Errorf("sonnet = %+v", got)
+	}
+
+	// A model change lists the new model's options only.
+	r := &runtime{h: New(config.ACPAgent{ID: "cursor"}), events: make(chan harness.Event, 4), configs: map[string]string{}}
+	r.updateOptions(opus)
+	r.updateOptions(sonnet)
+	if _, ok := r.configs["thought_level"]; ok || len(r.options) != 2 {
+		t.Errorf("after the change: configs %v, %d options", r.configs, len(r.options))
+	}
+	if ev := (<-r.events).(harness.ModelInfo); ev.ID != "claude-opus-5" {
+		t.Errorf("first model = %+v", ev)
+	}
+	if ev := (<-r.events).(harness.ModelInfo); ev != (harness.ModelInfo{ID: "claude-sonnet-4", Name: "Claude Sonnet 4"}) {
+		t.Errorf("second model = %+v", ev)
+	}
+}
+
+// What sessions revealed outlives the process.
+func TestLearnedCache(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "acp-cursor.json")
+	h := New(config.ACPAgent{ID: "cursor"}).WithCache(path)
+	h.learnOptions(options(t, `[{"id":"model","category":"model","currentValue":"grok-4.7","options":[{"value":"default","name":"Auto"},{"value":"grok-4.7","name":"Grok 4.7"}]},
+		{"id":"reasoning_effort","category":"thought_level","currentValue":"high","options":[{"value":"low","name":"Low"},{"value":"xhigh"}]}]`))
+	h.learnOptions(options(t, `[{"id":"model","category":"model","currentValue":"default","options":[{"value":"default","name":"Auto"},{"value":"grok-4.7","name":"Grok 4.7"}]}]`))
+
+	var info model.HarnessInfo
+	New(config.ACPAgent{ID: "cursor"}).WithCache(path).Overlay(&info)
+	if len(info.Models) != 2 || info.Models[0].Efforts != nil || !info.Caps.ModelSelect {
+		t.Fatalf("models = %+v", info.Models)
+	}
+	if got := info.Models[1].Efforts; len(got) != 2 || got[1].ID != "xhigh" || got[1].Name != "Extra high" {
+		t.Errorf("grok-4.7 efforts = %+v", got)
+	}
+}
+
+func options(t *testing.T, s string) []configOption {
+	t.Helper()
+	var opts []configOption
+	if err := json.Unmarshal([]byte(s), &opts); err != nil {
+		t.Fatal(err)
+	}
+	return opts
 }
 
 func TestReplayOpenCode(t *testing.T) {

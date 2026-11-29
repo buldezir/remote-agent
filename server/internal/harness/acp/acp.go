@@ -7,12 +7,16 @@
 package acp
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -27,15 +31,19 @@ import (
 type Harness struct {
 	agent config.ACPAgent
 
-	mu      sync.Mutex
-	learned *learned // modes/models seen in the last session/new
+	mu        sync.Mutex
+	learned   *learned // what sessions revealed, which ACP tells only once one exists
+	cachePath string   // where learned is kept across restarts; empty: nowhere
 }
 
+// learned holds the modes and models sessions reported, and the efforts of
+// each model a session has been on: an agent such as Cursor lists only the
+// current model's.
 type learned struct {
-	modes       []model.Choice
-	defaultMode string
-	models      []model.Choice
-	efforts     []model.Choice
+	Modes       []model.Choice            `json:"modes,omitempty"`
+	DefaultMode string                    `json:"defaultMode,omitempty"`
+	Models      []model.Choice            `json:"models,omitempty"`
+	Efforts     map[string][]model.Choice `json:"efforts,omitempty"` // by model id ("" without models); null: it has none
 }
 
 func New(a config.ACPAgent) *Harness {
@@ -43,6 +51,49 @@ func New(a config.ACPAgent) *Harness {
 		a.Name = a.ID
 	}
 	return &Harness{agent: a}
+}
+
+// WithCache keeps what sessions reveal in a file at path, so that the
+// pickers have it before the first session after a restart.
+func (h *Harness) WithCache(path string) *Harness {
+	h.cachePath = path
+	if data, err := os.ReadFile(path); err == nil {
+		var l learned
+		if json.Unmarshal(data, &l) == nil {
+			h.learned = &l
+		}
+	}
+	return h
+}
+
+// learn applies f to what the harness has learned, and saves it when that
+// changed it.
+func (h *Harness) learn(f func(l *learned)) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	l := &learned{}
+	if h.learned != nil {
+		c := *h.learned
+		l = &c
+	}
+	l.Efforts = maps.Clone(l.Efforts)
+	if l.Efforts == nil {
+		l.Efforts = map[string][]model.Choice{}
+	}
+	before, _ := json.Marshal(h.learned)
+	f(l)
+	after, _ := json.Marshal(l)
+	if bytes.Equal(before, after) {
+		return
+	}
+	h.learned = l
+	if h.cachePath == "" {
+		return
+	}
+	tmp := h.cachePath + ".tmp"
+	if os.WriteFile(tmp, after, 0o600) == nil {
+		_ = os.Rename(tmp, h.cachePath)
+	}
 }
 
 func (h *Harness) ID() string { return "acp:" + h.agent.ID }
@@ -80,6 +131,10 @@ func initialize(ctx context.Context, c *jsonrpc.Conn) (*initializeResult, error)
 		"clientCapabilities": map[string]any{
 			"fs":       map[string]bool{"readTextFile": false, "writeTextFile": false},
 			"terminal": false,
+			// Cursor then lists models by name, with the effort and other
+			// settings as options of their own, rather than a variant per
+			// combination it takes only as listed.
+			"_meta": map[string]any{"parameterizedModelPicker": true},
 		},
 		"clientInfo": map[string]string{"name": "remote-agent", "title": "Remote Agent", "version": "0.1"},
 	}, &res)
@@ -126,16 +181,28 @@ func (h *Harness) Probe(ctx context.Context) model.HarnessInfo {
 	return info
 }
 
-// Overlay adds the modes and models learned from the most recent session,
-// which ACP only reveals once a session exists.
+// Overlay adds the modes and models learned from sessions, which ACP only
+// reveals once a session exists. Efforts go on the models whose efforts are
+// known, and not on the harness: clients offer the harness's for a model
+// without its own, which may not be that model's.
 func (h *Harness) Overlay(info *model.HarnessInfo) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if l := h.learned; l != nil {
-		info.Modes, info.DefaultMode, info.Models, info.Efforts = l.modes, l.defaultMode, l.models, l.efforts
-		info.Caps.SetMode = len(l.modes) > 0
-		info.Caps.ModelSelect = len(l.models) > 0
+	l := h.learned
+	if l == nil {
+		return
 	}
+	info.Modes, info.DefaultMode = l.Modes, l.DefaultMode
+	info.Models, info.Efforts = nil, nil
+	for _, m := range l.Models {
+		m.Efforts = l.Efforts[m.ID]
+		info.Models = append(info.Models, m)
+	}
+	if len(l.Models) == 0 {
+		info.Efforts = l.Efforts[""]
+	}
+	info.Caps.SetMode = len(l.Modes) > 0
+	info.Caps.ModelSelect = len(l.Models) > 0
 }
 
 // sessionSetup is the common shape of session/new, /load and /resume results.
@@ -173,6 +240,76 @@ type configOption struct {
 		Name        string `json:"name"`
 		Description string `json:"description"`
 	} `json:"options"`
+}
+
+func (c configOption) current() string {
+	s, _ := c.CurrentValue.(string)
+	return s
+}
+
+func (c configOption) choices() []model.Choice {
+	var out []model.Choice
+	for _, o := range c.Options {
+		out = append(out, model.Choice{ID: o.Value, Name: o.Name, Description: o.Description})
+	}
+	return out
+}
+
+func (c configOption) efforts() []model.Choice {
+	out := c.choices()
+	for i, e := range out {
+		if e.Name == "" {
+			out[i].Name = harness.EffortChoice(e.ID, "").Name
+		}
+	}
+	return out
+}
+
+// isSwitch reports whether the option only turns something on or off, as
+// Cursor's "thinking", which it files as a thought level beside the effort.
+func (c configOption) isSwitch() bool {
+	for _, o := range c.Options {
+		if o.Value != "true" && o.Value != "false" {
+			return false
+		}
+	}
+	return len(c.Options) > 0
+}
+
+// optionOf returns the first option in a category.
+func optionOf(opts []configOption, category string) (configOption, bool) {
+	i := slices.IndexFunc(opts, func(c configOption) bool { return c.Category == category })
+	if i < 0 {
+		return configOption{}, false
+	}
+	return opts[i], true
+}
+
+// effortOption returns the option that sets the reasoning effort: a thought
+// level that isn't a switch. Cursor's id for it differs from model to model
+// (effort, reasoning_effort, reasoning).
+func effortOption(opts []configOption) (configOption, bool) {
+	i := slices.IndexFunc(opts, func(c configOption) bool { return c.Category == "thought_level" && !c.isSwitch() })
+	if i < 0 {
+		return configOption{}, false
+	}
+	return opts[i], true
+}
+
+// configIDs maps the categories rad sets to the ids of their options.
+func configIDs(opts []configOption) map[string]string {
+	ids := map[string]string{}
+	for _, c := range opts {
+		if c.Category != "thought_level" {
+			if _, ok := ids[c.Category]; !ok {
+				ids[c.Category] = c.ID
+			}
+		}
+	}
+	if c, ok := effortOption(opts); ok {
+		ids["thought_level"] = c.ID
+	}
+	return ids
 }
 
 func isAuthError(err error) bool {
@@ -280,41 +417,47 @@ func (h *Harness) Open(ctx context.Context, o harness.OpenOptions) (harness.Runt
 // applySetup records modes and models from a session setup response, and
 // remembers them on the harness so later probes can offer them.
 func (r *runtime) applySetup(s *sessionSetup) {
-	l := &learned{}
+	var modes []model.Choice
+	var defaultMode string
 	if s.Modes != nil {
-		r.mode = s.Modes.CurrentModeID
 		for _, m := range s.Modes.AvailableModes {
-			l.modes = append(l.modes, model.Choice{ID: m.ID, Name: m.Name, Description: m.Description})
+			modes = append(modes, model.Choice{ID: m.ID, Name: m.Name, Description: m.Description})
 		}
-		l.defaultMode = s.Modes.CurrentModeID
+		defaultMode = s.Modes.CurrentModeID
+	} else if c, ok := optionOf(s.ConfigOptions, "mode"); ok {
+		modes, defaultMode = c.choices(), c.current()
 	}
 	r.mu.Lock()
+	r.mode = defaultMode
 	r.models = s.Models
 	r.mu.Unlock()
 	r.updateOptions(s.ConfigOptions)
-	for _, c := range s.ConfigOptions {
-		var choices []model.Choice
-		for _, o := range c.Options {
-			choices = append(choices, model.Choice{ID: o.Value, Name: o.Name, Description: o.Description})
-		}
-		cur, _ := c.CurrentValue.(string)
-		switch c.Category {
-		case "mode":
-			if len(l.modes) == 0 {
-				l.modes, l.defaultMode, r.mode = choices, cur, cur
-			}
-		case "model":
-			l.models = choices
-		case "thought_level":
-			l.efforts = choices
-		}
+	if len(modes) > 0 {
+		r.h.learn(func(l *learned) { l.Modes, l.DefaultMode = modes, defaultMode })
 	}
-	if len(l.modes) == 0 && len(l.models) == 0 && len(l.efforts) == 0 {
+}
+
+// learnOptions remembers the models in a session's options, and the
+// efforts of the model it is on.
+func (h *Harness) learnOptions(opts []configOption) {
+	m, hasModel := optionOf(opts, "model")
+	e, hasEffort := effortOption(opts)
+	if !hasModel && !hasEffort {
 		return
 	}
-	r.h.mu.Lock()
-	r.h.learned = l
-	r.h.mu.Unlock()
+	h.learn(func(l *learned) {
+		if hasModel {
+			l.Models = m.choices()
+			maps.DeleteFunc(l.Efforts, func(id string, _ []model.Choice) bool {
+				return !slices.ContainsFunc(l.Models, func(c model.Choice) bool { return c.ID == id })
+			})
+		}
+		var efforts []model.Choice
+		if hasEffort {
+			efforts = e.efforts()
+		}
+		l.Efforts[m.current()] = efforts
+	})
 }
 
 func lastLine(s string) string {

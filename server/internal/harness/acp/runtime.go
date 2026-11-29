@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -214,41 +213,35 @@ func (r *runtime) setConfig(ctx context.Context, category, value string) error {
 	return nil
 }
 
-// updateOptions merges config options from session setup, a
-// set_config_option reply or a config_option_update, and reports a changed
-// model or effort.
+// updateOptions takes the config options from session setup, a
+// set_config_option reply or a config_option_update, each of which lists
+// them all, and reports a changed model or effort. Which options there are
+// can change with the model: each of Cursor's has its own efforts.
 func (r *runtime) updateOptions(opts []configOption) {
 	r.mu.Lock()
-	for _, c := range opts {
-		if i := slices.IndexFunc(r.options, func(o configOption) bool { return o.ID == c.ID }); i >= 0 {
-			r.options[i] = c
-		} else {
-			r.options = append(r.options, c)
-		}
-		r.configs[c.Category] = c.ID
+	if opts != nil {
+		r.options, r.configs = opts, configIDs(opts)
 	}
 	info := modelInfo(r.options, r.models)
 	changed := info.ID != "" && info != r.model
 	r.model = info
 	r.mu.Unlock()
+	r.h.learnOptions(opts)
 	if changed {
 		r.emit(info)
 	}
 }
 
 // modelInfo reads the model and effort from config options, falling back to
-// the older models state. Cursor puts the effort in the model value, as in
-// "grok-4.6[effort=high,fast=true]".
+// the older models state. Cursor, unless asked for its parameterized picker,
+// puts the effort in the model value, as in "grok-4.6[effort=high,fast=true]".
 func modelInfo(opts []configOption, models *modelState) harness.ModelInfo {
 	var m harness.ModelInfo
-	for _, c := range opts {
-		cur, _ := c.CurrentValue.(string)
-		switch c.Category {
-		case "model":
-			m.ID, m.Name = cur, c.optionName(cur)
-		case "thought_level":
-			m.Effort = cur
-		}
+	if c, ok := optionOf(opts, "model"); ok {
+		m.ID, m.Name = c.current(), c.optionName(c.current())
+	}
+	if c, ok := effortOption(opts); ok {
+		m.Effort = c.current()
 	}
 	if m.ID == "" && models != nil {
 		m.ID = models.CurrentModelID
