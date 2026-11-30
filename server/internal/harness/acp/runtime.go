@@ -624,7 +624,38 @@ func (r *runtime) toolItem(u update) *model.Item {
 	if t.Title == "" {
 		t.Title = t.Name
 	}
+	r.keepReadImage(it)
 	return it
+}
+
+// imageExts are the files a read may show as a picture.
+var imageExts = map[string]bool{".png": true, ".jpg": true, ".jpeg": true, ".gif": true, ".webp": true}
+
+// keepReadImage shows the image a finished read looked at, as Claude's
+// reads show theirs: Cursor's read of a picture gives the model the image,
+// but its tool call only the file's path.
+func (r *runtime) keepReadImage(it *model.Item) {
+	t := it.Tool
+	if r.images == nil || t.Kind != model.ToolRead || it.Status != model.ItemCompleted || len(it.Images) > 0 {
+		return
+	}
+	var in struct {
+		Path string `json:"path"`
+	}
+	json.Unmarshal(t.Input, &in)
+	path := in.Path
+	if path == "" && len(t.Paths) == 1 {
+		path = t.Paths[0]
+	}
+	if path == "" || !imageExts[strings.ToLower(filepath.Ext(path))] {
+		return
+	}
+	if !filepath.IsAbs(path) {
+		path = filepath.Join(r.cwd, path)
+	}
+	if ref, err := r.images.PutFile(path); err == nil {
+		it.Images = []model.ImageRef{ref}
+	}
 }
 
 func contains(xs []string, s string) bool {
