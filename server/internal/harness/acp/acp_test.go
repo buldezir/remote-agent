@@ -253,7 +253,7 @@ func TestProbeCursorModels(t *testing.T) {
 
 // openCursor opens a recorded Cursor through a link named as its command,
 // which gives it rad's modes for Cursor.
-func openCursor(t *testing.T, transcript, mode string) (*Harness, *runtime) {
+func openCursor(t *testing.T, transcript, mode string, opts ...func(*harness.OpenOptions)) (*Harness, *runtime) {
 	t.Helper()
 	root := t.TempDir()
 	cwd := filepath.Join(root, "acp-rec", "ws4")
@@ -266,7 +266,11 @@ func openCursor(t *testing.T, transcript, mode string) (*Harness, *runtime) {
 		t.Fatal(err)
 	}
 	h := New(config.ACPAgent{ID: "cursor", Command: link, Args: []string{"acp"}, Env: env})
-	rt, err := h.Open(context.Background(), harness.OpenOptions{SessionID: "local", Cwd: cwd, Mode: mode})
+	o := harness.OpenOptions{SessionID: "local", Cwd: cwd, Mode: mode, DiagPath: filepath.Join(t.TempDir(), "diag.ndjson")}
+	for _, f := range opts {
+		f(&o)
+	}
+	rt, err := h.Open(context.Background(), o)
 	if err != nil {
 		t.Fatalf("open: %v", err)
 	}
@@ -350,6 +354,27 @@ func TestCursorYolo(t *testing.T) {
 	}
 	if got := modesOf(replaytest.CloseClean(t, r)); !slices.Equal(got, []string{"yolo", "plan", "yolo"}) {
 		t.Errorf("modes = %v", got)
+	}
+}
+
+// Fast, on by default for Grok 4.7, goes off once the model is set, since
+// rad has no picker for it.
+func TestCursorFastOff(t *testing.T) {
+	var diag string
+	_, r := openCursor(t, "testdata/cursor-fast.ndjson", "", func(o *harness.OpenOptions) {
+		o.Model, o.Effort, diag = "grok-4.7", "low", o.DiagPath
+	})
+	replaytest.CloseClean(t, r)
+	_, sent := replaytest.Diag(t, diag)
+	var sets []string
+	for _, f := range sent {
+		if f["method"] == "session/set_config_option" {
+			params := f["params"].(map[string]any)
+			sets = append(sets, fmt.Sprintf("%s=%s", params["configId"], params["value"]))
+		}
+	}
+	if want := []string{"model=grok-4.7", "reasoning_effort=low", "fast=false"}; !slices.Equal(sets, want) {
+		t.Errorf("set_config_option = %v, want %v", sets, want)
 	}
 }
 

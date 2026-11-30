@@ -380,7 +380,7 @@ harness:
 
 Each agent, built in or ACP, also takes `update` and `login`: the commands the apps run to update it and to sign it in again, such as `update: [npm, i, -g, "@google/gemini-cli@latest"]`. They replace the built-in ones; `[]` turns one off. Cursor and OpenCode have them built in, as `command` names them.
 
-Cursor lists its models and each model's reasoning efforts to rad as soon as rad checks it. Other ACP agents tell their models only to a session, so the apps offer them once rad has run a session with that agent; rad keeps them in `acp-<id>.json` in its data folder. Cursor remembers the model and effort a session picks as its own default, for `cursor-agent` in a terminal too.
+Cursor lists its models and each model's reasoning efforts to rad as soon as rad checks it. Other ACP agents tell their models only to a session, so the apps offer them once rad has run a session with that agent; rad keeps them in `acp-<id>.json` in its data folder. rad turns Cursor's Fast off in its sessions: it costs more of the plan, and Cursor has it on by default for some models, such as Grok and Composer. Cursor remembers the model, effort and Fast a session picks as its own default, for `cursor-agent` in a terminal too.
 
 Unknown keys are errors, so a typo stops rad with the line number rather than being ignored.
 

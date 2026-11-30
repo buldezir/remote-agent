@@ -284,16 +284,18 @@ type modelState struct {
 }
 
 type configOption struct {
-	ID           string `json:"id"`
-	Name         string `json:"name"`
-	Category     string `json:"category"`
-	Type         string `json:"type"`
-	CurrentValue any    `json:"currentValue"`
-	Options      []struct {
-		Value       string `json:"value"`
-		Name        string `json:"name"`
-		Description string `json:"description"`
-	} `json:"options"`
+	ID           string        `json:"id"`
+	Name         string        `json:"name"`
+	Category     string        `json:"category"`
+	Type         string        `json:"type"`
+	CurrentValue any           `json:"currentValue"`
+	Options      []optionValue `json:"options"`
+}
+
+type optionValue struct {
+	Value       string `json:"value"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
 }
 
 func (c configOption) current() string {
@@ -469,6 +471,10 @@ func (h *Harness) Open(ctx context.Context, o harness.OpenOptions) (harness.Runt
 			o.Log.Warn("acp: could not set effort", "effort", o.Effort, "err", err)
 		}
 	}
+	// After the model, whose options these are.
+	if err := r.settle(ictx, knownCommands[filepath.Base(h.agent.Command)].settings); err != nil && o.Log != nil {
+		o.Log.Warn("acp: could not set an option", "err", err)
+	}
 	r.emit(harness.NativeID{ID: r.sessionID})
 	return r, nil
 }
@@ -525,15 +531,26 @@ func lastLine(s string) string {
 }
 
 // knownCommands are the update and login commands of the ACP agents rad
-// knows, by the name of their command, and the modes rad gives them.
+// knows, by the name of their command, the modes rad gives them, and the
+// options each session takes as it opens.
 var knownCommands = map[string]struct {
 	update, login []string
 	modes         *modeMap
+	settings      []setting
 }{
-	"cursor-agent": {update: []string{"update"}, login: []string{"login"}, modes: cursorModes},
-	"agent":        {update: []string{"update"}, login: []string{"login"}, modes: cursorModes}, // Cursor's other name
+	"cursor-agent": {update: []string{"update"}, login: []string{"login"}, modes: cursorModes, settings: cursorSettings},
+	"agent":        {update: []string{"update"}, login: []string{"login"}, modes: cursorModes, settings: cursorSettings}, // Cursor's other name
 	"opencode":     {update: []string{"upgrade"}},
 }
+
+// setting is a config option rad sets as a session opens, where the
+// session's model has it.
+type setting struct{ id, value string }
+
+// cursorSettings turn Cursor's Fast off. It runs a model faster for more of
+// the plan's usage, is on by default for some models (Grok, Composer), and
+// Cursor keeps a model's last choice; rad has no picker for it.
+var cursorSettings = []setting{{"fast", "false"}}
 
 // modeMap is rad's modes for the agent, if rad names its modes its own way.
 func (h *Harness) modeMap() *modeMap {

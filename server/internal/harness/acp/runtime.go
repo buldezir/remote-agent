@@ -208,6 +208,11 @@ func (r *runtime) setConfig(ctx context.Context, category, value string) error {
 	if id == "" {
 		return harness.ErrUnsupported
 	}
+	return r.setOption(ctx, id, value)
+}
+
+// setOption sets a config option by its id.
+func (r *runtime) setOption(ctx context.Context, id, value string) error {
 	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	var res struct {
@@ -217,6 +222,27 @@ func (r *runtime) setConfig(ctx context.Context, category, value string) error {
 		return err
 	}
 	r.updateOptions(res.ConfigOptions)
+	return nil
+}
+
+// settle sets the options rad keeps as it chooses, where the model has them
+// and they differ.
+func (r *runtime) settle(ctx context.Context, settings []setting) error {
+	for _, s := range settings {
+		r.mu.Lock()
+		i := slices.IndexFunc(r.options, func(c configOption) bool { return c.ID == s.id })
+		var c configOption
+		if i >= 0 {
+			c = r.options[i]
+		}
+		r.mu.Unlock()
+		if i < 0 || c.current() == s.value || !slices.ContainsFunc(c.Options, func(o optionValue) bool { return o.Value == s.value }) {
+			continue
+		}
+		if err := r.setOption(ctx, s.id, s.value); err != nil {
+			return fmt.Errorf("%s=%s: %w", s.id, s.value, err)
+		}
+	}
 	return nil
 }
 
