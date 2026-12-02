@@ -8,13 +8,14 @@
 use gpui_kit::component::button::Button;
 use gpui_kit::component::input::{Input, InputState};
 use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
+use gpui_kit::component::popover::{Popover, PopoverState};
 use gpui_kit::component::tooltip::Tooltip;
 use gpui_kit::component::{Icon, IconName, Sizable as _, h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::{
     AnyElement, App, AppContext as _, ClickEvent, Context, Entity, EventEmitter, FontWeight, InteractiveElement as _,
     IntoElement, ParentElement as _, Pixels, Render, SharedString, StatefulInteractiveElement as _, Styled as _,
-    Window, div, px,
+    WeakEntity, Window, div, px,
 };
 
 use crate::conn::ServerConn;
@@ -391,9 +392,11 @@ impl AgentPicker {
         }
     }
 
-    /// The agent, its model and its effort, as one pill in the prompt box,
-    /// with a menu of all three; the agents that can't start a session are
-    /// in it too, greyed out with what they lack, and the agent's usage.
+    /// The agent, its model and its effort, as one pill in the prompt box.
+    /// It opens a popover with all three side by side, which stays open as
+    /// they're picked, so that a new agent, model and effort take one visit;
+    /// the agents that can't start a session are in it too, with what they
+    /// lack, and each agent's usage.
     pub fn pill(&self, cx: &mut Context<Self>) -> AnyElement {
         let p = Palette::of(cx);
         let ready = self.usable(cx);
@@ -402,140 +405,122 @@ impl AgentPicker {
             .as_deref()
             .map(|id| crate::ui::badges::harness_icon(id, &p));
         let label = self.pill_label(cx);
-        let this = cx.entity().downgrade();
         let mut button = crate::ui::prompt_box::pill("agent-pill", icon, label);
         if !ready {
             button = button.text_color(p.yellow);
         }
-        button
-            .dropdown_menu_with_anchor(gpui_kit::Anchor::BottomRight, move |mut menu, window, cx| {
-                menu = menu.max_w(px(380.)).min_w(px(220.));
-                let Some(view) = this.upgrade() else { return menu };
-                let v = view.read(cx);
-                let p = Palette::of(cx);
-                let list = v.harnesses(cx).unwrap_or_default();
-                if list.is_empty() {
-                    return menu.label(NONE_INSTALLED);
-                }
-                menu = menu.label("Agent");
-                for h in list.iter().filter(|h| h.usable()) {
-                    let (w, id) = (this.clone(), h.id.clone());
-                    menu = menu.item(
-                        PopupMenuItem::new(h.name.clone())
-                            .icon(crate::ui::badges::harness_icon(&h.id, &p))
-                            .checked(v.harness.as_deref() == Some(h.id.as_str()))
-                            .on_click(move |_, window, cx| {
-                                let _ = w.update(cx, |v, cx| {
-                                    if v.harness.as_deref() != Some(id.as_str()) {
-                                        v.choose(&id, None, window, cx)
-                                    }
-                                });
-                            }),
-                    );
-                }
-                for h in list.iter().filter(|h| !h.usable()) {
-                    let (name, lack) = (h.name.clone(), lack(h));
-                    menu = menu.item(
-                        PopupMenuItem::element(move |_, cx| {
-                            let p = Palette::of(cx);
-                            v_flex()
-                                .child(div().text_sm().child(name.clone()))
-                                .child(div().text_xs().text_color(p.overlay).child(lack.clone()))
-                        })
-                        .icon(crate::ui::badges::harness_icon(&h.id, &p))
-                        .disabled(true),
-                    );
-                }
-                let Some(h) = v.info(cx).filter(|h| h.usable()) else {
-                    return menu;
-                };
-                if let Some(l) = v.conn.read(cx).index.limits.get(&h.id) {
-                    let gauge = crate::store::limits::limits_gauge(l, chrono::Utc::now());
-                    if !gauge.is_empty() {
-                        menu = menu.label(format!("Usage: {gauge}"));
-                    }
-                }
-                // Model
-                let free = h.caps.free_model;
-                if !h.models.is_empty() {
-                    let mut choices: Vec<(String, String)> = vec![(String::new(), "Default".into())];
-                    choices.extend(h.models.iter().map(|m| (m.id.clone(), m.name.clone())));
-                    // A custom model checks none of them.
-                    let current = if v.model == CUSTOM {
-                        CUSTOM.to_string()
-                    } else {
-                        v.model.clone()
-                    };
+        let this = cx.entity().downgrade();
+        Popover::new("agent-popover")
+            .anchor(gpui_kit::Anchor::BottomRight)
+            .trigger(button)
+            .content(move |_, _, cx| {
+                let popover = cx.entity().downgrade();
+                this.update(cx, |v, cx| v.popover_content(popover, cx))
+                    .unwrap_or_else(|_| div().into_any_element())
+            })
+            .into_any_element()
+    }
+
+    /// The pill's popover: a column each for the agent, its model and its
+    /// effort.
+    fn popover_content(&mut self, popover: WeakEntity<PopoverState>, cx: &mut Context<Self>) -> AnyElement {
+        let p = Palette::of(cx);
+        let mut columns = h_flex()
+            .items_start()
+            .gap_3()
+            .child(column("Agent", px(220.), self.render_agents(cx), &p));
+        let Some(h) = self.info(cx).filter(|h| h.usable()) else {
+            return columns.into_any_element();
+        };
+        let this = cx.entity().downgrade();
+        // Model
+        if !h.models.is_empty() || h.caps.free_model {
+            let mut rows = v_flex().gap_0p5();
+            if !h.models.is_empty() {
+                let mut choices: Vec<(String, String)> = vec![(String::new(), "Default".into())];
+                choices.extend(h.models.iter().map(|m| (m.id.clone(), m.name.clone())));
+                for (id, name) in choices {
                     let w = this.clone();
-                    menu = crate::ui::prompt_box::choices(
-                        menu.separator().label("Model"),
-                        &choices,
-                        &current,
-                        std::rc::Rc::new(move |id, window, cx| {
-                            let _ = w.update(cx, |v, cx| v.set_model(id, window, cx));
-                        }),
-                    );
-                }
-                if free {
-                    let typed = v.custom.read(cx).value().trim().to_string();
-                    let custom = v.model == CUSTOM || h.models.is_empty();
-                    let label = if custom && !typed.is_empty() {
-                        format!("Custom: {typed}…")
-                    } else {
-                        "Custom…".into()
-                    };
-                    if h.models.is_empty() {
-                        menu = menu.separator().label("Model");
-                    }
-                    let w = this.clone();
-                    menu = menu.item(PopupMenuItem::new(label).checked(custom && !typed.is_empty()).on_click(
+                    let checked = self.model == id;
+                    rows = rows.child(choice_row(
+                        format!("model-{id}"),
+                        name,
+                        checked,
+                        &p,
                         move |_, window, cx| {
-                            let Some(view) = w.upgrade() else { return };
-                            let typed = view.read(cx).custom.read(cx).value().to_string();
-                            let w = w.clone();
-                            crate::ui::dialogs::prompt_text(
-                                window,
-                                cx,
-                                "Model",
-                                "The model's id, as the agent takes it.",
-                                "Model id",
-                                &typed,
-                                "Use",
-                                gpui_kit::component::button::ButtonVariant::Primary,
-                                move |text, window, cx| {
-                                    let _ = w.update(cx, |v, cx| {
-                                        v.custom.update(cx, |c, cx| c.set_value(text.clone(), window, cx));
-                                        let id = if text.is_empty() { String::new() } else { CUSTOM.into() };
-                                        v.set_model(id, window, cx);
-                                    });
-                                },
-                            );
+                            let _ = w.update(cx, |v, cx| v.set_model(id.clone(), window, cx));
                         },
                     ));
                 }
-                // Effort
-                let efforts: Vec<Choice> = h.efforts_for(v.model_id(cx).as_deref()).to_vec();
-                if !efforts.is_empty() {
-                    let mut choices: Vec<(String, String)> = vec![(String::new(), "Default".into())];
-                    choices.extend(efforts.iter().map(|e| (e.id.clone(), e.name.clone())));
-                    let w = this.clone();
-                    menu = crate::ui::prompt_box::choices(
-                        menu.separator().label("Effort"),
-                        &choices,
-                        &v.effort,
-                        std::rc::Rc::new(move |id, _, cx| {
-                            let _ = w.update(cx, |v, cx| {
-                                v.effort = id;
-                                cx.emit(AgentChanged);
-                                cx.notify();
-                            });
-                        }),
-                    );
-                }
-                let _ = window;
-                menu
-            })
-            .into_any_element()
+            }
+            if h.caps.free_model {
+                let typed = self.custom.read(cx).value().trim().to_string();
+                let custom = self.model == CUSTOM || h.models.is_empty();
+                let label = if custom && !typed.is_empty() {
+                    format!("Custom: {typed}…")
+                } else {
+                    "Custom…".into()
+                };
+                let w = this.clone();
+                rows = rows.child(choice_row(
+                    "model-custom".into(),
+                    label,
+                    custom && !typed.is_empty(),
+                    &p,
+                    move |_, window, cx| {
+                        // The dialog takes the keys, so the popover goes.
+                        let _ = popover.update(cx, |s, cx| s.dismiss(window, cx));
+                        let Some(view) = w.upgrade() else { return };
+                        let typed = view.read(cx).custom.read(cx).value().to_string();
+                        let w = w.clone();
+                        crate::ui::dialogs::prompt_text(
+                            window,
+                            cx,
+                            "Model",
+                            "The model's id, as the agent takes it.",
+                            "Model id",
+                            &typed,
+                            "Use",
+                            gpui_kit::component::button::ButtonVariant::Primary,
+                            move |text, window, cx| {
+                                let _ = w.update(cx, |v, cx| {
+                                    v.custom.update(cx, |c, cx| c.set_value(text.clone(), window, cx));
+                                    let id = if text.is_empty() { String::new() } else { CUSTOM.into() };
+                                    v.set_model(id, window, cx);
+                                });
+                            },
+                        );
+                    },
+                ));
+            }
+            columns = columns.child(column("Model", px(200.), rows.into_any_element(), &p));
+        }
+        // Effort
+        let efforts: Vec<Choice> = h.efforts_for(self.model_id(cx).as_deref()).to_vec();
+        if !efforts.is_empty() {
+            let mut choices: Vec<(String, String)> = vec![(String::new(), "Default".into())];
+            choices.extend(efforts.iter().map(|e| (e.id.clone(), e.name.clone())));
+            let mut rows = v_flex().gap_0p5();
+            for (id, name) in choices {
+                let w = this.clone();
+                let checked = self.effort == id;
+                rows = rows.child(choice_row(
+                    format!("effort-{id}"),
+                    name,
+                    checked,
+                    &p,
+                    move |_, _, cx| {
+                        let _ = w.update(cx, |v, cx| {
+                            v.effort = id.clone();
+                            cx.emit(AgentChanged);
+                            cx.notify();
+                        });
+                    },
+                ));
+            }
+            columns = columns.child(column("Effort", px(130.), rows.into_any_element(), &p));
+        }
+        columns.into_any_element()
     }
 
     /// The permissions as a pill, for the row under the prompt box.
@@ -586,6 +571,57 @@ impl AgentPicker {
         cx.emit(AgentChanged);
         cx.notify();
     }
+}
+
+/// A column of the agent pill's popover: its heading over its choices,
+/// which scroll when there are many, such as Cursor's models.
+fn column(title: &'static str, width: Pixels, rows: AnyElement, p: &Palette) -> AnyElement {
+    v_flex()
+        .w(width)
+        .gap_1()
+        .child(
+            div()
+                .px_2()
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(p.overlay)
+                .child(title),
+        )
+        .child(
+            div()
+                .id(SharedString::from(format!("agent-column-{title}")))
+                .max_h(px(360.))
+                .overflow_y_scroll()
+                .child(rows),
+        )
+        .into_any_element()
+}
+
+/// A choice in the popover's columns, as the agents' rows draw theirs:
+/// highlighted and ticked when chosen. A click picks it and leaves the
+/// popover open.
+fn choice_row(
+    id: String,
+    name: String,
+    checked: bool,
+    p: &Palette,
+    on_click: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static,
+) -> AnyElement {
+    h_flex()
+        .id(SharedString::from(id))
+        .gap_2()
+        .px_2()
+        .py_1()
+        .rounded_md()
+        .cursor_pointer()
+        .hover(|d| d.bg(p.surface0.opacity(0.5)))
+        .when(checked, |d| d.bg(p.surface0))
+        .child(div().flex_1().min_w_0().truncate().text_sm().child(name))
+        .when(checked, |d| {
+            d.child(Icon::new(IconName::Check).small().text_color(p.accent))
+        })
+        .on_click(on_click)
+        .into_any_element()
 }
 
 /// The chosen one's name and what it means, where it says.
