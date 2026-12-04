@@ -1,6 +1,7 @@
 package dev.remoteagent.core
 
 import dev.remoteagent.core.net.PairResult
+import dev.remoteagent.core.net.PairingLink
 import dev.remoteagent.core.net.RpcClient
 import dev.remoteagent.core.net.ServerMessage
 import dev.remoteagent.core.protocol.AgentSpec
@@ -8,6 +9,7 @@ import dev.remoteagent.core.protocol.Approval
 import dev.remoteagent.core.protocol.BackgroundTask
 import dev.remoteagent.core.protocol.Branches
 import dev.remoteagent.core.protocol.CommitPreview
+import dev.remoteagent.core.protocol.DeviceList
 import dev.remoteagent.core.protocol.Diff
 import dev.remoteagent.core.protocol.FSListing
 import dev.remoteagent.core.protocol.FileStat
@@ -245,7 +247,28 @@ class FixtureTests {
         assertEquals(true, info.search)
         assertEquals(true, info.rename)
         assertEquals(true, info.unarchive)
+        assertEquals(true, info.devices)
         assertEquals("dev1", info.deviceId)
+    }
+
+    @Test
+    fun devices() {
+        val list = result<DeviceList>("response_device_list.json").devices
+        assertEquals(listOf("dev1", "dev2"), list.map { it.id })
+        assertEquals(listOf("Studio Mac", "Work iPhone"), list.map { it.name })
+        assertEquals(Instant.parse("2026-10-09T12:00:00Z"), list[0].createdAt)
+        assertEquals(Instant.parse("2026-10-09T12:00:05Z"), list[0].lastSeenAt)
+        assertEquals(true, list[0].current)
+        assertNull(list[1].lastSeenAt)
+        assertNull(list[1].current)
+
+        val link = result<PairingLink>("response_pairing_link.json")
+        assertEquals("studio", link.name)
+        assertEquals("k3Jd9xQ2mZ7pLw4v", link.code)
+        assertEquals(listOf("http://100.64.0.7:7421", "http://192.168.1.20:7421"), link.urls)
+        assertEquals(Instant.parse("2026-10-09T12:10:00Z"), link.expiresAt)
+        // The link it gives is the one `rad pair` prints, which parses to the same server.
+        assertEquals(PairingLink("studio", "k3Jd9xQ2mZ7pLw4v", link.urls), PairingLink.parse(assertNotNull(link.link)))
     }
 
     @Serializable

@@ -1081,6 +1081,18 @@ button.form-row:hover:not(:disabled) { background: var(--surface0); }
   gap: 2px;
 }
 .form-row.stack { flex-direction: column; align-items: flex-start; gap: 2px; }
+/* A server of a link that pairs with several. */
+.pair-server { cursor: pointer; }
+.pair-server:has(input:disabled) { cursor: default; }
+.pair-server > .switch,
+.pair-server > svg { flex: none; }
+.pair-server-text {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
 /* An agent's usage limits: the gauge, coloured by the nearest limit, and
    the details a click shows under it. */
 .limits {

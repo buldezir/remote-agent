@@ -8,7 +8,7 @@ import SwiftUI
 /// last. It shows the sheets and confirmations the sidebars ask for.
 struct ServerSplitView: View {
     @Environment(ServerStore.self) private var store
-    @Binding var pendingLink: PairingLink?
+    @Binding var pendingLink: PairingRequest?
     @AppStorage(SidebarLayout.key) private var layout = SidebarLayout.inbox
     /// The open session, as "<server id> <session id>", or "" for none.
     @AppStorage("openSession") private var openSession = ""
@@ -16,6 +16,8 @@ struct ServerSplitView: View {
     @AppStorage("sessionCollection") private var openCollection = ""
     @AppStorage(RecentSessions.key) private var recentSessions = ""
     @State private var showAdd = false
+    /// The servers of a `pairall` link.
+    @State private var bundle: PairingBundleRequest?
     @State private var newSession: NewSessionRequest?
     /// A session started empty, whose prompt takes the keyboard when it opens.
     @State private var startedEmpty: SessionRoute?
@@ -135,16 +137,23 @@ struct ServerSplitView: View {
                     .appStyle()
             }
             .sheet(isPresented: $showAdd) {
-                AddServerView(initialLink: pendingLink) { _ in }
+                AddServerView(initialLink: pendingLink?.single) { _ in }
                     .appStyle()
             }
+            .sheet(item: $bundle) { PairBundleSheet(request: $0) }
             // Every server connects; one that was given up on waits for a click.
             .task(id: store.servers.map(\.id)) {
                 for c in store.connections where c.state == .idle { c.start() }
             }
             .background { searchShortcut }
             .onChange(of: pendingLink) { _, link in
-                if link != nil { showAdd = true }
+                switch link {
+                case .link: showAdd = true
+                case .bundle(let links):
+                    bundle = PairingBundleRequest(links: links)
+                    pendingLink = nil
+                case nil: break
+                }
             }
             .onChange(of: showAdd) { _, shown in
                 if !shown { pendingLink = nil }

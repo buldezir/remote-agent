@@ -29,6 +29,12 @@ Go types in `server/internal/model` and `server/internal/api` are the source of 
 4. Failures:
    - `401 {"code":"unauthorized"}`: the code is wrong or expired.
    - `GET /v1/health` responds without auth and returns `{"serverId","name","protocolVersion","version"}`.
+5. A paired client can make a pairing link for another device with `device.pairingLink` (see "Methods"), as the Mac client does to show a phone a QR code. It's the same link, code and addresses `rad pair` gives.
+6. One link can pair with several servers:
+   `remoteagent://pairall?v=1&d=<data>`
+   - `data` is the base64url encoding, without padding, of a JSON array with an entry per server: `[{"n": name, "c": code, "u": [base URL…]}]`, each as the `pair` link's `name`, `code` and `url`s. The Mac client makes these from each server's `device.pairingLink`.
+   - Clients pair with each server as above. A URL counts when it is `http(s)://host[:port]`, a trailing `/` dropped; an entry that isn't an object, or has no code or no such URL, is skipped, and a missing, empty or non-text name is "Server". `data` must be base64url (no `+` or `/`) of UTF-8 JSON. A link of another version, or without a usable entry, isn't a pairing link. Before redeeming, a client may ask each URL's `/v1/health` for its `serverId`, to leave out the servers it has paired already.
+   - `protocol/vectors/pairing_bundle.json` has the cases every client's parser passes, and the links the Mac's encoder must give.
 
 ## Images
 
@@ -295,8 +301,11 @@ UsageWindow {
 
 | method | params | result |
 |---|---|---|
-| `server.info` | — | `{serverId, name, protocolVersion, version, roots, deviceId, terminal?, terminals?, drafts?, forks?, forkInWorktree?, commit?, search?, rename?, unarchive?}` (`terminal`: `GET /v1/terminal` is there; `terminals`: it has `terminal.list` and `terminal.closeAll`, and shells time out; `drafts`: it keeps drafts; `forks`: it has `session.fork`; `forkInWorktree`: its `session.fork` takes `workspace.path`; `commit`: it has `git.commitPreview` and `git.commit`; `search`: it has `session.search`; `rename`: it has `session.rename`; `unarchive`: it has `session.unarchive`; see below) |
+| `server.info` | — | `{serverId, name, protocolVersion, version, roots, deviceId, terminal?, terminals?, drafts?, forks?, forkInWorktree?, commit?, search?, rename?, unarchive?, devices?}` (`terminal`: `GET /v1/terminal` is there; `terminals`: it has `terminal.list` and `terminal.closeAll`, and shells time out; `drafts`: it keeps drafts; `forks`: it has `session.fork`; `forkInWorktree`: its `session.fork` takes `workspace.path`; `commit`: it has `git.commitPreview` and `git.commit`; `search`: it has `session.search`; `rename`: it has `session.rename`; `unarchive`: it has `session.unarchive`; `devices`: it has `device.pairingLink`, `device.list` and `device.revoke`; see below) |
 | `device.unpair` | — | `{}` (revokes the calling device's token) |
+| `device.pairingLink` | — | `PairingLink` `{link, name, code, urls, expiresAt}` (a new single-use code for another device, valid 10 minutes; `devices`) |
+| `device.list` | — | `{devices: [Device]}`, oldest first: `{id, name, createdAt, lastSeenAt?, current?}` (`current`: the calling device; `devices`) |
+| `device.revoke` | `{id}` | `{}` (revokes that device's token, by its whole id; its connections close within 30 s; `not_found`; `devices`) |
 | `harness.list` | `{refresh?}` | `{harnesses: [HarnessInfo]}`, only the ones installed on the server |
 | `harness.update` | `{harness}` | `Task` (runs the agent's own updater; `caps.update`) |
 | `harness.login` | `{harness}` | `Task` (signs the agent in again; `caps.login`) |

@@ -35,7 +35,7 @@ struct RemoteAgentApp: App {
 /// sheet over it.
 private struct WindowRoot: View {
     @Binding var showSettings: Bool
-    @State private var pendingLink: PairingLink?
+    @State private var pendingLink: PairingRequest?
     @Environment(\.horizontalSizeClass) private var sizeClass
 
     var body: some View {
@@ -49,7 +49,7 @@ private struct WindowRoot: View {
             }
         }
         .onOpenURL { url in
-            pendingLink = PairingLink(string: url.absoluteString)
+            pendingLink = PairingRequest(string: url.absoluteString)
         }
         .environment(\.showSettings, $showSettings)
         .sheet(isPresented: $showSettings) {

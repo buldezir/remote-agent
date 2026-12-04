@@ -6,7 +6,7 @@ import SwiftUI
 /// own place, and the tab bar hides while a session is open.
 struct PhoneTabs: View {
     @Environment(ServerStore.self) private var store
-    @Binding var pendingLink: PairingLink?
+    @Binding var pendingLink: PairingRequest?
     @State private var tab = Tab.inbox
 
     enum Tab: Hashable {

@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -63,7 +64,9 @@ func startServer(t *testing.T, others ...harness.Harness) *testServer {
 	maint := tasks.NewManager(log)
 	srv.Tasks = maint
 	t.Cleanup(maint.Shutdown)
-	ts := httptest.NewServer(srv.Handler())
+	var ts *httptest.Server
+	srv.PairURLs = func() []string { return []string{ts.URL, "http://192.0.2.1:7421"} }
+	ts = httptest.NewServer(srv.Handler())
 	t.Cleanup(ts.Close)
 	t.Cleanup(terms.Shutdown) // first: httptest doesn't wait for the terminal sockets' handlers
 	return &testServer{url: ts.URL, st: st, orch: orch, root: root}
@@ -339,6 +342,62 @@ func TestDeviceUnpair(t *testing.T) {
 	}
 	if _, resp, err := s.dial(t, token); err == nil || resp == nil || resp.StatusCode != http.StatusUnauthorized {
 		t.Errorf("unpaired token still connects: err=%v", err)
+	}
+}
+
+func TestDevices(t *testing.T) {
+	s := startServer(t)
+	ws, _, err := s.dial(t, s.token(t))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := newClient(t, ws)
+	var info struct{ Devices bool }
+	if c.mustCall("server.info", nil, &info); !info.Devices {
+		t.Error("server.info doesn't say devices")
+	}
+
+	// A pairing link the Mac shows a phone: the same link as rad pair's.
+	var link model.PairingLink
+	c.mustCall("device.pairingLink", nil, &link)
+	u, err := url.Parse(link.Link)
+	if err != nil || u.Scheme != "remoteagent" || u.Host != "pair" {
+		t.Fatalf("link = %q", link.Link)
+	}
+	q := u.Query()
+	if q.Get("code") != link.Code || q.Get("name") != "test-host" || link.Name != "test-host" ||
+		!slices.Equal(q["url"], []string{s.url, "http://192.0.2.1:7421"}) || !slices.Equal(link.URLs, q["url"]) {
+		t.Errorf("link = %+v", link)
+	}
+	if d := time.Until(link.ExpiresAt); d < 9*time.Minute || d > 10*time.Minute {
+		t.Errorf("expires in %v", d)
+	}
+	resp, out := s.pair(t, link.Code)
+	if resp.StatusCode != 200 {
+		t.Fatalf("pairing with the link's code = %d %v", resp.StatusCode, out)
+	}
+	if resp, _ := s.pair(t, link.Code); resp.StatusCode != http.StatusUnauthorized {
+		t.Errorf("second use of the code = %d", resp.StatusCode)
+	}
+
+	var list model.DeviceList
+	c.mustCall("device.list", nil, &list)
+	if len(list.Devices) != 2 || !list.Devices[0].Current || list.Devices[1].Current || list.Devices[1].ID != out["deviceId"] {
+		t.Fatalf("devices = %+v", list.Devices)
+	}
+
+	// Revoking takes a whole id, not a prefix as rad devices revoke does.
+	phone := list.Devices[1].ID
+	if _, e := c.call("device.revoke", map[string]any{"id": phone[:6]}); e == nil || e.Code != "not_found" {
+		t.Errorf("revoke by prefix = %v", e)
+	}
+	c.mustCall("device.revoke", map[string]any{"id": phone}, nil)
+	if _, resp, err := s.dial(t, out["token"].(string)); err == nil || resp == nil || resp.StatusCode != http.StatusUnauthorized {
+		t.Errorf("revoked token still connects: err=%v", err)
+	}
+	c.mustCall("device.list", nil, &list)
+	if len(list.Devices) != 1 || !list.Devices[0].Current {
+		t.Errorf("devices after revoke = %+v", list.Devices)
 	}
 }
 

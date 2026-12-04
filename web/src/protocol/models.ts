@@ -622,6 +622,34 @@ export interface ServerInfo {
   /** The server brings archived sessions back (`session.unarchive`). Older
    *  ones keep archived sessions read-only. */
   unarchive?: boolean;
+  /** The server makes pairing links for other devices and lists and revokes
+   *  its devices (`device.pairingLink`, `device.list`, `device.revoke`). */
+  devices?: boolean;
+}
+
+/** A device paired with the server, from `device.list`. */
+export interface Device {
+  id: string;
+  name: string;
+  createdAt: string;
+  lastSeenAt?: string;
+  /** The device that asked. */
+  current?: boolean;
+}
+
+/** `device.list`'s result, oldest first. */
+export interface DeviceList {
+  devices: Device[];
+}
+
+/** `device.pairingLink`'s result: a new single-use code for another device,
+ *  the `remoteagent://pair` link that carries it, and that link's parts. */
+export interface PairingLink {
+  link: string;
+  name: string;
+  code: string;
+  urls: string[];
+  expiresAt: string;
 }
 
 /** `session.search`'s result, best first. */

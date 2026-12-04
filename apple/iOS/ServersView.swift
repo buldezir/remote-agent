@@ -3,8 +3,10 @@ import SwiftUI
 
 struct ServersView: View {
     @Environment(ServerStore.self) private var store
-    @Binding var pendingLink: PairingLink?
+    @Binding var pendingLink: PairingRequest?
     @State private var showAdd = false
+    /// The servers of a `pairall` link.
+    @State private var bundle: PairingBundleRequest?
     @State private var path = NavigationPath()
     @State private var autoOpened = false
     @State private var removing: SavedServer?
@@ -72,7 +74,7 @@ struct ServersView: View {
                 }
             }
             .sheet(isPresented: $showAdd) {
-                AddServerView(initialLink: pendingLink) { server in
+                AddServerView(initialLink: pendingLink?.single) { server in
                     path.append(server)
                 }
                 .appStyle()
@@ -95,8 +97,15 @@ struct ServersView: View {
                 if count < 2 { startedEmpty = nil }
             }
             // Initially too: a link switches to this tab, which may only now load.
+            .sheet(item: $bundle) { PairBundleSheet(request: $0) }
             .onChange(of: pendingLink, initial: true) { _, link in
-                if link != nil { showAdd = true }
+                switch link {
+                case .link: showAdd = true
+                case .bundle(let links):
+                    bundle = PairingBundleRequest(links: links)
+                    pendingLink = nil
+                case nil: break
+                }
             }
             .onChange(of: showAdd) { _, shown in
                 if !shown { pendingLink = nil }

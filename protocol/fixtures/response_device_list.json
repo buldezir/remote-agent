@@ -1,0 +1,19 @@
+{
+  "id": 20,
+  "result": {
+    "devices": [
+      {
+        "id": "dev1",
+        "name": "Studio Mac",
+        "createdAt": "2026-10-09T12:00:00Z",
+        "lastSeenAt": "2026-10-09T12:00:05Z",
+        "current": true
+      },
+      {
+        "id": "dev2",
+        "name": "Work iPhone",
+        "createdAt": "2026-10-09T12:00:05Z"
+      }
+    ]
+  }
+}

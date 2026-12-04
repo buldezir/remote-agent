@@ -17,6 +17,7 @@
     "commit": true,
     "search": true,
     "rename": true,
-    "unarchive": true
+    "unarchive": true,
+    "devices": true
   }
 }

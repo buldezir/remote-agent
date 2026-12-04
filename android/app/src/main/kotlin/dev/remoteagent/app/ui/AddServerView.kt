@@ -44,9 +44,18 @@ import dev.remoteagent.core.store.SavedServer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 
-/** "Pair a server". Mirrors apple/Shared/Views/AddServerView.swift. */
+/**
+ * "Pair a server". Mirrors apple/Shared/Views/AddServerView.swift. A link for
+ * several servers (`pairall`), pasted or scanned, turns it into
+ * `PairBundleDialog`, which calls `onBundlePaired` for each server it pairs.
+ */
 @Composable
-fun AddServerDialog(initialLink: PairingLink?, onDismiss: () -> Unit, onPaired: (SavedServer) -> Unit) {
+fun AddServerDialog(
+    initialLink: PairingLink?,
+    onDismiss: () -> Unit,
+    onPaired: (SavedServer) -> Unit,
+    onBundlePaired: (SavedServer) -> Unit = {},
+) {
     val store = LocalStore.current
     val context = LocalContext.current
     val activity = LocalActivity.current
@@ -56,6 +65,7 @@ fun AddServerDialog(initialLink: PairingLink?, onDismiss: () -> Unit, onPaired: 
     var pairing by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val link = PairingLink.parse(linkText)
+    val bundle = remember(linkText) { PairingLink.parseBundle(linkText) }
 
     fun pair() {
         val l = PairingLink.parse(linkText) ?: return
@@ -84,6 +94,8 @@ fun AddServerDialog(initialLink: PairingLink?, onDismiss: () -> Unit, onPaired: 
                 if (PairingLink.parse(payload) != null) {
                     linkText = payload
                     pair()
+                } else if (PairingLink.parseBundle(payload) != null) {
+                    linkText = payload
                 } else {
                     error = "That QR code isn't a pairing link from `rad pair`."
                 }
@@ -93,6 +105,11 @@ fun AddServerDialog(initialLink: PairingLink?, onDismiss: () -> Unit, onPaired: 
                 error = "The scanner isn't available$reason. Paste the link instead."
             }
             .addOnCanceledListener { }
+    }
+
+    if (bundle != null) {
+        PairBundleDialog(bundle, onDismiss = onDismiss, onPaired = onBundlePaired)
+        return
     }
 
     FullScreenDialog(onDismiss) {

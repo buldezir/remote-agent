@@ -1,0 +1,145 @@
+{
+  "_comment": "Links that pair a device with several servers at once: remoteagent://pairall?v=1&d=<base64url of JSON [{n: name, c: code, u: [base URL…]}]>, the padding left off. The Mac client makes them (its encoder must give `encode`'s link exactly); the other clients read them. A base URL is http(s)://host[:port], with a trailing / dropped; others (another scheme, a path, not text) are skipped. An entry that isn't an object, or has no code (non-empty text) or no usable URL, is skipped; a name that's missing, empty or not text is \"Server\". base64url only (no + or /), and the data is UTF-8 JSON; a link without a usable entry, or of another version, is no link.",
+  "encode": [
+    {
+      "servers": [
+        {
+          "name": "studio",
+          "code": "0f1e2d3c4b5a69788796a5b4c3d2e1f0",
+          "urls": [
+            "http://100.64.0.7:7421",
+            "http://192.168.1.20:7421"
+          ]
+        },
+        {
+          "name": "Büro Linux box",
+          "code": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+          "urls": [
+            "http://100.64.0.9:7421"
+          ]
+        }
+      ],
+      "link": "remoteagent://pairall?v=1&d=W3sibiI6InN0dWRpbyIsImMiOiIwZjFlMmQzYzRiNWE2OTc4ODc5NmE1YjRjM2QyZTFmMCIsInUiOlsiaHR0cDovLzEwMC42NC4wLjc6NzQyMSIsImh0dHA6Ly8xOTIuMTY4LjEuMjA6NzQyMSJdfSx7Im4iOiJCw7xybyBMaW51eCBib3giLCJjIjoiYTFiMmMzZDRlNWY2MDcxODI5M2E0YjVjNmQ3ZThmOTAiLCJ1IjpbImh0dHA6Ly8xMDAuNjQuMC45Ojc0MjEiXX1d"
+    },
+    {
+      "servers": [
+        {
+          "name": "mini",
+          "code": "00112233445566778899aabbccddeeff",
+          "urls": [
+            "http://mini.tail1234.ts.net:7421"
+          ]
+        }
+      ],
+      "link": "remoteagent://pairall?v=1&d=W3sibiI6Im1pbmkiLCJjIjoiMDAxMTIyMzM0NDU1NjY3Nzg4OTlhYWJiY2NkZGVlZmYiLCJ1IjpbImh0dHA6Ly9taW5pLnRhaWwxMjM0LnRzLm5ldDo3NDIxIl19XQ"
+    }
+  ],
+  "decode": [
+    {
+      "link": "remoteagent://pairall?v=1&d=W3sibiI6InN0dWRpbyIsImMiOiIwZjFlMmQzYzRiNWE2OTc4ODc5NmE1YjRjM2QyZTFmMCIsInUiOlsiaHR0cDovLzEwMC42NC4wLjc6NzQyMSIsImh0dHA6Ly8xOTIuMTY4LjEuMjA6NzQyMSJdfSx7Im4iOiJCw7xybyBMaW51eCBib3giLCJjIjoiYTFiMmMzZDRlNWY2MDcxODI5M2E0YjVjNmQ3ZThmOTAiLCJ1IjpbImh0dHA6Ly8xMDAuNjQuMC45Ojc0MjEiXX1d",
+      "servers": [
+        {
+          "name": "studio",
+          "code": "0f1e2d3c4b5a69788796a5b4c3d2e1f0",
+          "urls": [
+            "http://100.64.0.7:7421",
+            "http://192.168.1.20:7421"
+          ]
+        },
+        {
+          "name": "Büro Linux box",
+          "code": "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+          "urls": [
+            "http://100.64.0.9:7421"
+          ]
+        }
+      ]
+    },
+    {
+      "link": "remoteagent://pairall?d=W3sibiI6Im1pbmkiLCJjIjoiMDAxMTIyMzM0NDU1NjY3Nzg4OTlhYWJiY2NkZGVlZmYiLCJ1IjpbImh0dHA6Ly9taW5pLnRhaWwxMjM0LnRzLm5ldDo3NDIxIl19XQ==&v=1",
+      "servers": [
+        {
+          "name": "mini",
+          "code": "00112233445566778899aabbccddeeff",
+          "urls": [
+            "http://mini.tail1234.ts.net:7421"
+          ]
+        }
+      ]
+    },
+    {
+      "link": "  remoteagent://pairall?v=1&d=W3sibiI6Im1pbmkiLCJjIjoiMDAxMTIyMzM0NDU1NjY3Nzg4OTlhYWJiY2NkZGVlZmYiLCJ1IjpbImh0dHA6Ly9taW5pLnRhaWwxMjM0LnRzLm5ldDo3NDIxIl19XQ\n",
+      "servers": [
+        {
+          "name": "mini",
+          "code": "00112233445566778899aabbccddeeff",
+          "urls": [
+            "http://mini.tail1234.ts.net:7421"
+          ]
+        }
+      ]
+    },
+    {
+      "link": "remoteagent://pairall?v=1&d=W3sibiI6Im9rIiwiYyI6ImZmZWVkZGNjYmJhYTk5ODg3NzY2NTU0NDMzMjIxMTAwIiwidSI6WyJodHRwOi8vMTAuMC4wLjI6NzQyMSJdfSx7Im4iOiJubyBjb2RlIiwidSI6WyJodHRwOi8vMTAuMC4wLjM6NzQyMSJdfSx7Im4iOiJubyB1cmxzIiwiYyI6ImFiYyIsInUiOltdfSx7Im4iOiJiYWQgdXJsIiwiYyI6ImFiYyIsInUiOlsibm90IGEgdXJsIl19XQ",
+      "servers": [
+        {
+          "name": "ok",
+          "code": "ffeeddccbbaa99887766554433221100",
+          "urls": [
+            "http://10.0.0.2:7421"
+          ]
+        }
+      ]
+    },
+    {
+      "link": "remoteagent://pairall?v=1&d=W3siYyI6IjAxMjM0NTY3ODlhYmNkZWYwMTIzNDU2Nzg5YWJjZGVmIiwidSI6WyJodHRwOi8vMTAuMC4wLjQ6NzQyMSJdfV0",
+      "servers": [
+        {
+          "name": "Server",
+          "code": "0123456789abcdef0123456789abcdef",
+          "urls": [
+            "http://10.0.0.4:7421"
+          ]
+        }
+      ]
+    },
+    {
+      "link": "remoteagent://pairall?v=1&d=W3sibiI6InNsYXNoIiwiYyI6IjExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTExIiwidSI6WyJodHRwOi8vMTAuMC4wLjU6NzQyMS8iLCJodHRwczovL2JveC5leGFtcGxlLmNvbS8iXX0seyJuIjoiIiwiYyI6IjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyMjIyIiwidSI6WyJodHRwOi8vMTAuMC4wLjY6NzQyMSJdfSx7Im4iOjcsImMiOiIzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMzMyIsInUiOlsiaHR0cDovLzEwLjAuMC43Ojc0MjEvcmFkIiwiZnRwOi8vMTAuMC4wLjc6MjEiLDUsImh0dHA6Ly8xMC4wLjAuNzo3NDIxIl19LCJub3QgYW4gZW50cnkiLHsibiI6ImNvZGUgbm90IHRleHQiLCJjIjoxMjM0NSwidSI6WyJodHRwOi8vMTAuMC4wLjg6NzQyMSJdfSx7Im4iOiJ1cmxzIG5vdCBhIGxpc3QiLCJjIjoiNDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQ0NDQiLCJ1IjoiaHR0cDovLzEwLjAuMC45Ojc0MjEifSx7Im4iOiJvbmx5IGEgcGF0aCIsImMiOiI1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NTU1NSIsInUiOlsiaHR0cDovLzEwLjAuMC4xMDo3NDIxL3giXX1d",
+      "servers": [
+        {
+          "name": "slash",
+          "code": "11111111111111111111111111111111",
+          "urls": [
+            "http://10.0.0.5:7421",
+            "https://box.example.com"
+          ]
+        },
+        {
+          "name": "Server",
+          "code": "22222222222222222222222222222222",
+          "urls": [
+            "http://10.0.0.6:7421"
+          ]
+        },
+        {
+          "name": "Server",
+          "code": "33333333333333333333333333333333",
+          "urls": [
+            "http://10.0.0.7:7421"
+          ]
+        }
+      ]
+    }
+  ],
+  "invalid": [
+    "remoteagent://pairall?v=2&d=W3sibiI6Im9rIiwiYyI6ImZmZWVkZGNjYmJhYTk5ODg3NzY2NTU0NDMzMjIxMTAwIiwidSI6WyJodHRwOi8vMTAuMC4wLjI6NzQyMSJdfSx7Im4iOiJubyBjb2RlIiwidSI6WyJodHRwOi8vMTAuMC4wLjM6NzQyMSJdfSx7Im4iOiJubyB1cmxzIiwiYyI6ImFiYyIsInUiOltdfSx7Im4iOiJiYWQgdXJsIiwiYyI6ImFiYyIsInUiOlsibm90IGEgdXJsIl19XQ",
+    "remoteagent://pairall?v=1",
+    "remoteagent://pairall?v=1&d=%%%",
+    "remoteagent://pairall?v=1&d=eyJuIjoieCJ9",
+    "remoteagent://pairall?v=1&d=W3sibiI6Im5vIGNvZGUiLCJ1IjpbImh0dHA6Ly8xMC4wLjAuMzo3NDIxIl19XQ",
+    "https://example.com/pairall?v=1&d=W3sibiI6Im9rIiwiYyI6ImZmZWVkZGNjYmJhYTk5ODg3NzY2NTU0NDMzMjIxMTAwIiwidSI6WyJodHRwOi8vMTAuMC4wLjI6NzQyMSJdfSx7Im4iOiJubyBjb2RlIiwidSI6WyJodHRwOi8vMTAuMC4wLjM6NzQyMSJdfSx7Im4iOiJubyB1cmxzIiwiYyI6ImFiYyIsInUiOltdfSx7Im4iOiJiYWQgdXJsIiwiYyI6ImFiYyIsInUiOlsibm90IGEgdXJsIl19XQ",
+    "remoteagent://pair?v=1&d=W3sibiI6Im9rIiwiYyI6ImZmZWVkZGNjYmJhYTk5ODg3NzY2NTU0NDMzMjIxMTAwIiwidSI6WyJodHRwOi8vMTAuMC4wLjI6NzQyMSJdfSx7Im4iOiJubyBjb2RlIiwidSI6WyJodHRwOi8vMTAuMC4wLjM6NzQyMSJdfSx7Im4iOiJubyB1cmxzIiwiYyI6ImFiYyIsInUiOltdfSx7Im4iOiJiYWQgdXJsIiwiYyI6ImFiYyIsInUiOlsibm90IGEgdXJsIl19XQ",
+    "remoteagent://pairall?v=1&d=W3sibiI6Ij8%2FPz4%2BPiIsImMiOiI2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NiIsInUiOlsiaHR0cDovLzEwLjAuMC4xMTo3NDIxIl19XQ",
+    "remoteagent://pairall?v=1&d=W3sibiI6Iv8iLCJjIjoiNzciLCJ1IjpbImh0dHA6Ly8xMC4wLjAuMTI6NzQyMSJdfV0"
+  ]
+}

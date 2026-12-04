@@ -150,7 +150,33 @@ struct FixtureTests {
         #expect(info.result?.search == true)
         #expect(info.result?.rename == true)
         #expect(info.result?.unarchive == true)
+        #expect(info.result?.devices == true)
         #expect(info.result?.deviceId == "dev1")
+    }
+
+    @Test func deviceList() throws {
+        let r = try WireCoding.decoder().decode(Response<DeviceList>.self, from: load("response_device_list.json"))
+        let devices = try #require(r.result?.devices)
+        #expect(devices.map(\.id) == ["dev1", "dev2"])
+        #expect(devices[0].name == "Studio Mac")
+        #expect(devices[0].current == true)
+        #expect(devices[0].lastSeenAt == devices[0].createdAt.addingTimeInterval(5))
+        #expect(devices[1].name == "Work iPhone")
+        #expect(devices[1].current == nil)
+        #expect(devices[1].lastSeenAt == nil)
+    }
+
+    @Test func pairingLink() throws {
+        let r = try WireCoding.decoder().decode(Response<PairingLink>.self, from: load("response_pairing_link.json"))
+        let link = try #require(r.result)
+        #expect(link.name == "studio")
+        #expect(link.code == "k3Jd9xQ2mZ7pLw4v")
+        #expect(link.urls.map(\.absoluteString) == ["http://100.64.0.7:7421", "http://192.168.1.20:7421"])
+        #expect(link.expiresAt == WireCoding.parseDate("2026-10-09T12:10:00Z"))
+        // The link it carries parses to the same server.
+        let text = try #require(link.link)
+        let parsed = try #require(PairingLink(string: text))
+        #expect(parsed.name == link.name && parsed.code == link.code && parsed.urls == link.urls)
     }
 
     @Test func terminalMessages() throws {

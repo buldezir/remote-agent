@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { pullRequestStatusLine } from "../store/pullRequest";
+import { parsePairingLink } from "./pairing";
 import {
   aspectRatio,
   availableBranches,
@@ -17,11 +18,13 @@ import {
   worktreeLabel,
   type Branches,
   type CommitPreview,
+  type DeviceList,
   type Diff,
   type Event,
   type FSListing,
   type HarnessInfo,
   type ImportableSession,
+  type PairingLink,
   type PairResult,
   type SearchResults,
   type ServerInfo,
@@ -197,7 +200,28 @@ describe("fixtures", () => {
     expect(info.search).toBe(true);
     expect(info.rename).toBe(true);
     expect(info.unarchive).toBe(true);
+    expect(info.devices).toBe(true);
     expect(info.deviceId).toBe("dev1");
+  });
+
+  it("devices", () => {
+    const list: DeviceList = load("response_device_list.json").result;
+    expect(list.devices.map((d) => d.id)).toEqual(["dev1", "dev2"]);
+    const [mac, phone] = list.devices;
+    expect(mac.name).toBe("Studio Mac");
+    expect(parseDate(mac.createdAt)).toBe(Date.UTC(2026, 9, 9, 12, 0, 0));
+    expect(parseDate(mac.lastSeenAt)).toBe(Date.UTC(2026, 9, 9, 12, 0, 5));
+    expect(mac.current).toBe(true);
+    expect(phone.name).toBe("Work iPhone");
+    expect(phone.lastSeenAt).toBeUndefined();
+    expect(phone.current).toBeUndefined();
+
+    const link: PairingLink = load("response_pairing_link.json").result;
+    expect(link.name).toBe("studio");
+    expect(link.code).toBe("k3Jd9xQ2mZ7pLw4v");
+    expect(link.urls).toEqual(["http://100.64.0.7:7421", "http://192.168.1.20:7421"]);
+    expect(parseDate(link.expiresAt)).toBe(Date.UTC(2026, 9, 9, 12, 10, 0));
+    expect(parsePairingLink(link.link)).toEqual({ name: link.name, code: link.code, urls: link.urls });
   });
 
   it("search results", () => {

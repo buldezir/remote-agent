@@ -726,6 +726,48 @@ pub struct ServerInfo {
     pub rename: bool,
     #[serde(default)]
     pub unarchive: bool,
+    /// `device.pairingLink`, `device.list` and `device.revoke`.
+    #[serde(default)]
+    pub devices: bool,
+}
+
+/// A paired client (`device.list`).
+#[derive(Debug, Clone, Deserialize, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct Device {
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub created_at: String,
+    pub last_seen_at: Option<String>,
+    /// The device that asked: this Mac.
+    #[serde(default)]
+    pub current: bool,
+}
+
+#[derive(Debug, Clone, Deserialize, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct DeviceList {
+    #[serde(default)]
+    pub devices: Vec<Device>,
+}
+
+/// `device.pairingLink`'s answer: a new code for another device, and the
+/// link `rad pair` would print for it.
+#[derive(Debug, Clone, Deserialize, PartialEq, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct NewPairingLink {
+    #[serde(default)]
+    pub link: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub code: String,
+    #[serde(default)]
+    pub urls: Vec<String>,
+    #[serde(default)]
+    pub expires_at: String,
 }
 
 /// What `git.branches` answers.
@@ -1184,7 +1226,22 @@ mod tests {
         let info: ServerInfo = result("response_server_info.json");
         assert_eq!(info.version, "0.4.0");
         assert_eq!(info.roots, vec!["/Users/me/projects"]);
-        assert!(info.drafts && info.rename && info.unarchive && info.terminals);
+        assert!(info.drafts && info.rename && info.unarchive && info.terminals && info.devices);
+    }
+
+    #[test]
+    fn devices() {
+        let list: DeviceList = result("response_device_list.json");
+        assert_eq!(list.devices.len(), 2);
+        assert!(list.devices[0].current && list.devices[0].last_seen_at.is_some());
+        assert_eq!(list.devices[1].name, "Work iPhone");
+        assert!(!list.devices[1].current && list.devices[1].last_seen_at.is_none());
+        let link: NewPairingLink = result("response_pairing_link.json");
+        assert_eq!(link.name, "studio");
+        assert_eq!(link.urls, ["http://100.64.0.7:7421", "http://192.168.1.20:7421"]);
+        assert_eq!(link.expires_at, "2026-10-09T12:10:00Z");
+        let parsed = crate::store::servers::parse_pairing_link(&link.link).unwrap();
+        assert_eq!((parsed.code, parsed.urls), (link.code, link.urls));
     }
 
     #[test]

@@ -28,17 +28,19 @@ use crate::ui::palette::Palette;
 use crate::ui::session::explain;
 use crate::ui::task::{Phase, TaskProgress};
 
+/// A server's page in Settings. All Servers (`ui::fleet`) drives the same
+/// views, so that an update started there shows here too.
 pub struct ServerSettingsView {
-    conn: Entity<ServerConn>,
-    update: Option<Result<UpdateInfo, String>>,
-    update_unsupported: bool,
-    checking: bool,
-    settings: Option<ServerSettings>,
-    settings_unsupported: bool,
-    settings_error: HashMap<&'static str, String>,
+    pub(crate) conn: Entity<ServerConn>,
+    pub(crate) update: Option<Result<UpdateInfo, String>>,
+    pub(crate) update_unsupported: bool,
+    pub(crate) checking: bool,
+    pub(crate) settings: Option<ServerSettings>,
+    pub(crate) settings_unsupported: bool,
+    pub(crate) settings_error: HashMap<&'static str, String>,
     /// Tasks followed, by agent id ("" for rad).
-    tasks: HashMap<String, Entity<TaskProgress>>,
-    errors: Vec<String>,
+    pub(crate) tasks: HashMap<String, Entity<TaskProgress>>,
+    pub(crate) errors: Vec<String>,
     loaded_for: Option<String>,
     _subscriptions: Vec<Subscription>,
 }
@@ -108,7 +110,7 @@ impl ServerSettingsView {
         .detach();
     }
 
-    fn check(&mut self, refresh: bool, cx: &mut Context<Self>) {
+    pub(crate) fn check(&mut self, refresh: bool, cx: &mut Context<Self>) {
         self.checking = true;
         let call = self
             .conn
@@ -169,6 +171,31 @@ impl ServerSettingsView {
         .detach();
     }
 
+    /// Starts a task without showing it, as All Servers does for many at
+    /// once; a failure lands in `errors`.
+    pub(crate) fn start_quiet(&mut self, method: &'static str, params: Value, failure: String, cx: &mut Context<Self>) {
+        let call = self.conn.read(cx).call(method, params);
+        cx.spawn(async move |this, cx| {
+            let r = call.await;
+            let _ = this.update(cx, |this, cx| {
+                match r.map(serde_json::from_value::<ServerTask>) {
+                    Ok(Ok(task)) => {
+                        this.follow(task, cx);
+                    }
+                    Ok(Err(e)) => this.errors.push(format!("{failure}: {e}")),
+                    Err(e) => this.errors.push(format!("{failure}: {}", explain(&e))),
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Whether a task of rad's (`""`) or an agent's runs.
+    pub(crate) fn task_active(&self, key: &str, cx: &App) -> bool {
+        self.tasks.get(key).is_some_and(|t| t.read(cx).active())
+    }
+
     fn update_rad(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let busy = self
             .update
@@ -205,7 +232,7 @@ impl ServerSettingsView {
     }
 
     /// Saves the settings with one agent changed.
-    fn set(&mut self, field: &'static str, spec: Option<AgentSpec>, cx: &mut Context<Self>) {
+    pub(crate) fn set(&mut self, field: &'static str, spec: Option<AgentSpec>, cx: &mut Context<Self>) {
         let Some(mut s) = self.settings.clone() else { return };
         match field {
             "default" => s.default_agent = spec,

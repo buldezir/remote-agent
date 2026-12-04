@@ -22,7 +22,7 @@ use crate::store::alert::SessionAlert;
 use crate::store::dock::{Attention, Bounce, Bouncer, badge_count};
 use crate::store::prefs::WindowFrame;
 use crate::store::search::{Hit, merge_search_results, search_active};
-use crate::store::servers::{SavedServer, ServerStore, custom_home, home_dir, pair, parse_pairing_link};
+use crate::store::servers::{SavedServer, ServerStore, custom_home, home_dir, pair, parse_pairing_links};
 use crate::store::sidebar::{Collection, Layout, OpenedSession, stands_out};
 use crate::store::ssh_install::{self, Target};
 use crate::store::tokens::Tokens;
@@ -317,7 +317,8 @@ impl AppView {
             return;
         }
         let text = self.pair_input.read(cx).value().to_string();
-        let Some(link) = parse_pairing_link(&text) else {
+        // A `pairall` link, as Pair a Phone shows, pairs with each of its servers.
+        let Some(links) = parse_pairing_links(&text) else {
             self.pair_error =
                 Some("That isn't a pairing link. Run `rad pair --print-url` on the server and paste its link.".into());
             cx.notify();
@@ -326,17 +327,27 @@ impl AppView {
         self.pairing = true;
         self.pair_error = None;
         cx.notify();
-        let task = cx.background_spawn(async move { pair(&link) });
+        let task =
+            cx.background_spawn(async move { links.iter().map(|l| (l.name.clone(), pair(l))).collect::<Vec<_>>() });
         cx.spawn_in(window, async move |this, cx| {
-            let result = task.await;
+            let results = task.await;
             let _ = this.update_in(cx, |this, window, cx| {
                 this.pairing = false;
-                match result {
-                    Ok(saved) => match this.add_server(saved, window, cx) {
-                        Ok(()) => this.pair_input.update(cx, |input, cx| input.set_value("", window, cx)),
-                        Err(e) => this.pair_error = Some(e),
-                    },
-                    Err(e) => this.pair_error = Some(e.to_string()),
+                let several = results.len() > 1;
+                let mut errors = Vec::new();
+                for (name, result) in results {
+                    let e = match result {
+                        Ok(saved) => this.add_server(saved, window, cx).err(),
+                        Err(e) => Some(e.to_string()),
+                    };
+                    if let Some(e) = e {
+                        errors.push(if several { format!("{name}: {e}") } else { e });
+                    }
+                }
+                if errors.is_empty() {
+                    this.pair_input.update(cx, |input, cx| input.set_value("", window, cx));
+                } else {
+                    this.pair_error = Some(errors.join("\n"));
                 }
                 cx.notify();
             });
@@ -1077,6 +1088,14 @@ impl Render for AppView {
             .on_action(cx.listener(|this, _: &PairServer, _, cx| this.show_pairing(cx)))
             .on_action(cx.listener(|this, _: &PairThisMac, window, cx| this.pair_this_mac(window, cx)))
             .on_action(cx.listener(|this, _: &OpenSettings, window, cx| this.open_settings(None, window, cx)))
+            .on_action(cx.listener(|this, _: &PairPhone, window, cx| {
+                if !window.has_active_dialog(cx) {
+                    crate::ui::pair_phone::open(this.conns.clone(), window, cx);
+                }
+            }))
+            .on_action(cx.listener(|this, _: &ManageServers, window, cx| {
+                crate::ui::settings::open_all_servers(this.conns.clone(), window, cx)
+            }))
             .on_action(cx.listener(|_, _: &CheckForUpdate, window, cx| {
                 if crate::ui::sparkle::available() {
                     crate::ui::sparkle::check();

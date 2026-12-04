@@ -135,13 +135,22 @@ func (c *conn) dispatch(method string, raw json.RawMessage) (any, error) {
 	switch method {
 	case "server.info":
 		return serverInfoResult{serverInfo: c.s.info(), Roots: c.s.fs.Roots(), DeviceID: c.device.ID, Terminal: c.s.Terminals != nil, Terminals: c.s.Terminals != nil, Drafts: true, Forks: true, ForkInWorktree: true,
-			Commit: c.s.Tasks != nil, Search: true, Rename: true, Unarchive: true}, nil
+			Commit: c.s.Tasks != nil, Search: true, Rename: true, Unarchive: true, Devices: c.s.PairURLs != nil}, nil
 
 	case "device.unpair":
 		// The phone forgets this server: revoke its own token. The socket is
 		// closed by the periodic revalidation (or by the client).
 		_, err := c.s.st.DeleteDevice(ctx, c.device.ID)
 		return nil, err
+
+	case "device.pairingLink":
+		return c.s.pairingLink(ctx)
+
+	case "device.list":
+		return c.s.deviceList(ctx, c.device.ID)
+
+	case "device.revoke":
+		return call(raw, func(p idParams) (any, error) { return nil, c.s.revokeDevice(ctx, p.ID) })
 
 	case "harness.list":
 		return call(raw, func(p harnessListParams) (any, error) {

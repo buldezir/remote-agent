@@ -1,0 +1,13 @@
+{
+  "id": 21,
+  "result": {
+    "link": "remoteagent://pair?code=k3Jd9xQ2mZ7pLw4v\u0026name=studio\u0026url=http%3A%2F%2F100.64.0.7%3A7421\u0026url=http%3A%2F%2F192.168.1.20%3A7421\u0026v=1",
+    "name": "studio",
+    "code": "k3Jd9xQ2mZ7pLw4v",
+    "urls": [
+      "http://100.64.0.7:7421",
+      "http://192.168.1.20:7421"
+    ],
+    "expiresAt": "2026-10-09T12:10:00Z"
+  }
+}

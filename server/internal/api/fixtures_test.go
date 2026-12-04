@@ -144,12 +144,18 @@ func fixtures() map[string]any {
 		"response_session.json": response{ID: json.RawMessage("6"), Result: sess},
 		"response_server_info.json": response{ID: json.RawMessage("1"), Result: serverInfoResult{
 			serverInfo: serverInfo{ServerID: "srv1", Name: "studio", ProtocolVersion: model.ProtocolVersion, Version: "0.4.0"},
-			Roots:      []string{"/Users/me/projects"}, DeviceID: "dev1", Terminal: true, Terminals: true, Drafts: true, Forks: true, ForkInWorktree: true, Commit: true, Search: true, Rename: true, Unarchive: true}},
+			Roots:      []string{"/Users/me/projects"}, DeviceID: "dev1", Terminal: true, Terminals: true, Drafts: true, Forks: true, ForkInWorktree: true, Commit: true, Search: true, Rename: true, Unarchive: true, Devices: true}},
 		"response_server_settings.json": response{ID: json.RawMessage("8"), Result: model.ServerSettings{
 			SystemAgent:  &model.AgentSpec{Harness: "claude", Model: "haiku", Effort: "low"},
 			DefaultAgent: &model.AgentSpec{Harness: "codex", Model: "gpt-5.5", Effort: "high"}, TerminalTimeoutDays: 3}},
 		"response_terminal_list.json": response{ID: json.RawMessage("18"), Result: model.TerminalList{TimeoutDays: 7, Terminals: []model.TerminalInfo{
 			{SessionID: "s1", StartedAt: t0, LastInputAt: t1, ExpiresAt: t1.Add(7 * 24 * time.Hour)}}}},
+		"response_device_list.json": response{ID: json.RawMessage("20"), Result: model.DeviceList{Devices: []model.Device{
+			{ID: "dev1", Name: "Studio Mac", CreatedAt: t0, LastSeenAt: &t1, Current: true},
+			{ID: "dev2", Name: "Work iPhone", CreatedAt: t1}}}},
+		"response_pairing_link.json": response{ID: json.RawMessage("21"), Result: model.PairingLink{
+			Link: "remoteagent://pair?code=k3Jd9xQ2mZ7pLw4v&name=studio&url=http%3A%2F%2F100.64.0.7%3A7421&url=http%3A%2F%2F192.168.1.20%3A7421&v=1",
+			Name: "studio", Code: "k3Jd9xQ2mZ7pLw4v", URLs: []string{"http://100.64.0.7:7421", "http://192.168.1.20:7421"}, ExpiresAt: t0.Add(10 * time.Minute)}},
 		"response_terminal_close_all.json": response{ID: json.RawMessage("19"), Result: map[string]int{"closed": 2}},
 		"response_check_update.json": response{ID: json.RawMessage("9"), Result: model.UpdateInfo{
 			Current: "0.11.0", Latest: "0.12.0", URL: "https://github.com/buldezir/remote-agent/releases/tag/v0.12.0",

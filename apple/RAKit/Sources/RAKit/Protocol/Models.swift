@@ -651,6 +651,47 @@ public struct ServerInfo: Codable, Hashable, Sendable {
     public var rename: Bool?
     /// The server brings archived sessions back (`session.unarchive`).
     public var unarchive: Bool?
+    /// The server makes pairing links for other devices, and lists and
+    /// revokes its devices (`device.pairingLink`, `device.list`,
+    /// `device.revoke`).
+    public var devices: Bool?
+}
+
+/// A paired client, as `device.list` shows it.
+public struct Device: Codable, Hashable, Identifiable, Sendable {
+    public var id: String
+    public var name: String
+    public var createdAt: Date
+    public var lastSeenAt: Date?
+    /// The device that asked.
+    public var current: Bool?
+}
+
+/// `device.list`'s answer, oldest first.
+public struct DeviceList: Codable, Hashable, Sendable {
+    public var devices: [Device]
+}
+
+/// A pairing link: parsed from a `remoteagent://pair` link (or one entry of
+/// a `pairall` link, see `PairingBundle`), or as `device.pairingLink` gives
+/// it, a new single-use code with the link `rad pair` would print for it.
+public struct PairingLink: Codable, Hashable, Sendable {
+    /// The link itself; only `device.pairingLink` gives it.
+    public var link: String?
+    public var name: String
+    public var code: String
+    /// Base URLs, in preference order.
+    public var urls: [URL]
+    /// When the code stops working; only `device.pairingLink` gives it.
+    public var expiresAt: Date?
+
+    public init(link: String? = nil, name: String, code: String, urls: [URL], expiresAt: Date? = nil) {
+        self.link = link
+        self.name = name
+        self.code = code
+        self.urls = urls
+        self.expiresAt = expiresAt
+    }
 }
 
 /// What `session.search` found (`ServerConnection.search`).

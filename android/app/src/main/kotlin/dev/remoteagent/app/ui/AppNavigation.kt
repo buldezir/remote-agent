@@ -104,7 +104,12 @@ data class ServerSettingsKey(val selectedServerId: String) : NavKey
 
 @OptIn(ExperimentalComposeUiApi::class)
 @Composable
-fun App(app: RemoteAgentApp, pendingLink: MutableStateFlow<PairingLink?>, shortcuts: SharedFlow<Shortcut>) {
+fun App(
+    app: RemoteAgentApp,
+    pendingLink: MutableStateFlow<PairingLink?>,
+    pendingBundle: MutableStateFlow<List<PairingLink>?>,
+    shortcuts: SharedFlow<Shortcut>,
+) {
     val context = LocalContext.current
     var networkReady by rememberSaveable {
         mutableStateOf(
@@ -132,7 +137,7 @@ fun App(app: RemoteAgentApp, pendingLink: MutableStateFlow<PairingLink?>, shortc
                 // Test tags become resource ids, so `uiautomator dump` (android/e2e) can find views.
                 Box(Modifier.fillMaxSize().background(palette.base).semantics { testTagsAsResourceId = true }) {
                     // Wait for the permission result before pairing or starting saved connections.
-                    if (networkReady) AppNavigation(pendingLink)
+                    if (networkReady) AppNavigation(pendingLink, pendingBundle)
                     ErrorDialog(
                         if (networkDenied) "To connect to servers over Wi-Fi, allow Nearby devices in Settings > Apps > Remote Agent > Permissions. You can continue using Tailscale." else null,
                         title = "Local network access denied",
@@ -146,7 +151,7 @@ fun App(app: RemoteAgentApp, pendingLink: MutableStateFlow<PairingLink?>, shortc
 
 @OptIn(ExperimentalMaterial3AdaptiveApi::class)
 @Composable
-private fun AppNavigation(pendingLink: MutableStateFlow<PairingLink?>) {
+private fun AppNavigation(pendingLink: MutableStateFlow<PairingLink?>, pendingBundle: MutableStateFlow<List<PairingLink>?>) {
     val store = LocalStore.current
     val settings = LocalSettings.current
     // Each tab keeps a stack of its own, so that switching returns to where it
@@ -156,6 +161,7 @@ private fun AppNavigation(pendingLink: MutableStateFlow<PairingLink?>) {
     var tab by rememberSaveable { mutableStateOf(Tab.INBOX) }
     val backStack = if (tab == Tab.INBOX) inbox else serverList
     val link by pendingLink.collectAsStateWithLifecycle()
+    val bundle by pendingBundle.collectAsStateWithLifecycle()
     var showAdd by rememberSaveable { mutableStateOf(false) }
     // A session started empty, whose prompt takes the keyboard when it opens, and only then.
     var startedEmpty by remember { mutableStateOf<SessionKey?>(null) }
@@ -345,7 +351,13 @@ private fun AppNavigation(pendingLink: MutableStateFlow<PairingLink?>) {
                     tab = Tab.SERVERS
                 }
             },
+            // A link for several servers pasted or scanned there: each one it pairs.
+            onBundlePaired = ::forget,
         )
+    }
+    // A link for several servers (remoteagent://pairall?…) the app was opened with.
+    bundle?.let { links ->
+        PairBundleDialog(links, onDismiss = { pendingBundle.value = null }, onPaired = ::forget)
     }
 }
 

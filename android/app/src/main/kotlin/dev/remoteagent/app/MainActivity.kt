@@ -18,6 +18,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 class MainActivity : ComponentActivity() {
     /** A pairing link the app was opened with (remoteagent://pair?…), for the pairing sheet. */
     private val pendingLink = MutableStateFlow<PairingLink?>(null)
+    /** The servers of a link for several the app was opened with (remoteagent://pairall?…). */
+    private val pendingBundle = MutableStateFlow<List<PairingLink>?>(null)
     /** A hardware keyboard's shortcuts, for the views shown now (with no one listening, dropped). */
     private val shortcuts = MutableSharedFlow<Shortcut>(extraBufferCapacity = 4)
 
@@ -25,7 +27,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         super.onCreate(savedInstanceState)
         if (savedInstanceState == null) handle(intent)
-        setContent { App(application as RemoteAgentApp, pendingLink, shortcuts) }
+        setContent { App(application as RemoteAgentApp, pendingLink, pendingBundle, shortcuts) }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -51,6 +53,8 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handle(intent: Intent?) {
-        intent?.dataString?.let(PairingLink::parse)?.let { pendingLink.value = it }
+        val data = intent?.dataString ?: return
+        PairingLink.parse(data)?.let { pendingLink.value = it; return }
+        PairingLink.parseBundle(data)?.let { pendingBundle.value = it }
     }
 }

@@ -696,7 +696,29 @@ data class ServerInfo(
      * answers `method_not_found`, and its archived sessions stay read-only.
      */
     val unarchive: Boolean? = null,
+    /**
+     * The server makes pairing links for other devices, and lists and revokes
+     * its devices (`device.pairingLink`, `device.list`, `device.revoke`).
+     * `device.pairingLink`'s result is `net.PairingLink`, with its `link` and
+     * `expiresAt`.
+     */
+    val devices: Boolean? = null,
 )
+
+/** A paired client, as `device.list` shows it. */
+@Serializable
+data class Device(
+    val id: String,
+    val name: String,
+    val createdAt: Instant,
+    val lastSeenAt: Instant? = null,
+    /** The device that asked. */
+    val current: Boolean? = null,
+)
+
+/** `device.list`'s result, oldest first. */
+@Serializable
+data class DeviceList(val devices: List<Device> = emptyList())
 
 /** `session.search`'s result (`ServerConnection.search`). */
 @Serializable

@@ -405,9 +405,9 @@ await page.getByText(`Echo (1 image(s)): ${draftText}`).waitFor();
 await page.locator(".user-message:not(.draft) .bubble", { hasText: draftText }).waitFor();
 if (await draftBubble.count()) throw new Error("a sent draft is still shown as one");
 await draftIcon.waitFor({ state: "detached" });
-// Drafts are for the first prompt only.
+// A session with prompts keeps a draft too, once it has none.
 await prompt.fill("one more");
-if (await composerSave.count()) throw new Error("the composer offers a draft in a session with prompts");
+await composerSave.waitFor();
 await prompt.fill("");
 await shot("draft-sent");
 

@@ -51,7 +51,14 @@ type Server struct {
 	Tasks *tasks.Manager
 	// Updater updates rad itself; nil: it doesn't.
 	Updater Updater
+
+	// PairURLs gives the base URLs a pairing link offers, as `rad pair`
+	// finds them; nil: device.pairingLink is unavailable.
+	PairURLs func() []string
 }
+
+// PairingTTL is how long a pairing code lasts.
+const PairingTTL = 10 * time.Minute
 
 func NewServer(st *store.Store, hub *events.Hub, orch *orchestrator.Orchestrator, fs *fsbrowse.Browser, imgs *images.Store, serverID, name string, log *slog.Logger) *Server {
 	return &Server{st: st, hub: hub, orch: orch, fs: fs, images: imgs, serverID: serverID, name: name, log: log}
@@ -147,6 +154,8 @@ type serverInfoResult struct {
 	Search         bool `json:"search,omitempty"`    // session.search
 	Rename         bool `json:"rename,omitempty"`    // session.rename
 	Unarchive      bool `json:"unarchive,omitempty"` // session.unarchive
+	// Devices: device.pairingLink, device.list and device.revoke.
+	Devices bool `json:"devices,omitempty"`
 }
 
 func (s *Server) info() serverInfo {

@@ -222,6 +222,7 @@ func serve(args []string) error {
 	}
 	srv := api.NewServer(st, hub, orch, fsbrowse.New(cfg.Roots), imgs, serverID, serverName(cfg), log)
 	srv.WebOrigins = cfg.WebOrigins
+	srv.PairURLs = func() []string { return netinfo.PairURLs(cfg) }
 	terms := terminal.NewManager(terminal.Options{Log: log, Idle: func() time.Duration {
 		// The user's setting, read at each sweep; unreadable, the default.
 		s, _ := orch.Settings(ctx)
@@ -334,8 +335,6 @@ func pair(args []string) error {
 	return nil
 }
 
-const pairingTTL = 10 * time.Minute
-
 // serverName is what the app calls this server after pairing.
 func serverName(cfg *config.Config) string {
 	if cfg.Name != "" {
@@ -348,7 +347,7 @@ func serverName(cfg *config.Config) string {
 // it also prints a link that opens the web client to pair; with urlOnly, it
 // prints only that link, or else the app's link.
 func printPairing(ctx context.Context, st *store.Store, cfg *config.Config, urlOnly bool, web string) error {
-	code, err := st.CreatePairingCode(ctx, pairingTTL)
+	code, err := st.CreatePairingCode(ctx, api.PairingTTL)
 	if err != nil {
 		return err
 	}

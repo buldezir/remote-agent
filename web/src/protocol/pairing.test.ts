@@ -1,5 +1,7 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { pairingLinkInHash, pairingLinkString, parsePairingLink } from "./pairing";
+import { pairingLinkInHash, pairingLinkString, parsePairingBundle, parsePairingLink, parsePairingLinks, type PairingLink } from "./pairing";
 
 describe("pairing links", () => {
   it("parses a link", () => {
@@ -26,5 +28,43 @@ describe("pairing links", () => {
     const hash = "#pair=" + encodeURIComponent(link);
     expect(pairingLinkInHash(hash)).toBe(link);
     expect(pairingLinkInHash("#/s/x")).toBeUndefined();
+  });
+});
+
+// The vectors every client's reader of `pairall` links shares (RAKit,
+// android/core, the Mac's), as fixtures.test.ts reads protocol/fixtures.
+interface BundleVectors {
+  encode: { servers: PairingLink[]; link: string }[];
+  decode: { servers: PairingLink[]; link: string }[];
+  invalid: string[];
+}
+const bundles: BundleVectors = JSON.parse(readFileSync(join(import.meta.dirname, "../../../protocol/vectors/pairing_bundle.json"), "utf8"));
+
+describe("pairing bundle vectors", () => {
+  it.each(bundles.decode.map((c) => [c.link, c.servers] as const))("decodes %s", (link, servers) => {
+    expect(parsePairingBundle(link)).toEqual(servers);
+    expect(parsePairingLinks(link)).toEqual(servers);
+    expect(parsePairingLink(link)).toBeUndefined();
+  });
+
+  it.each(bundles.encode.map((c) => [c.link, c.servers] as const))("reads the Mac's link %s", (link, servers) => {
+    expect(parsePairingBundle(link)).toEqual(servers);
+  });
+
+  it.each(bundles.invalid)("rejects %s", (link) => {
+    expect(parsePairingBundle(link)).toBeUndefined();
+    expect(parsePairingLink(link)).toBeUndefined();
+    expect(parsePairingLinks(link)).toBeUndefined();
+  });
+
+  it("reads a bundle from a page's fragment", () => {
+    const { link, servers } = bundles.decode[0];
+    expect(parsePairingLinks(pairingLinkInHash("#pair=" + encodeURIComponent(link))!)).toEqual(servers);
+  });
+
+  it("gives a single link as a list of one", () => {
+    const l = { name: "studio", code: "abc", urls: ["http://127.0.0.1:7421"] };
+    expect(parsePairingLinks(pairingLinkString(l))).toEqual([l]);
+    expect(parsePairingBundle(pairingLinkString(l))).toBeUndefined();
   });
 });

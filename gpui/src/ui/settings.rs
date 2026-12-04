@@ -28,6 +28,7 @@ use crate::store::sidebar::Layout;
 use crate::ui::agent_picker::picker;
 use crate::ui::common::caption;
 use crate::ui::dialogs::{self, Choice};
+use crate::ui::fleet::{FleetEvent, FleetView};
 use crate::ui::fonts;
 use crate::ui::palette::{Palette, apply_appearance};
 use crate::ui::server_settings::ServerSettingsView;
@@ -40,10 +41,28 @@ const WIDTH: f32 = 1176.;
 const SIDEBAR: f32 = 230.;
 
 pub fn open(conns: Vec<Entity<ServerConn>>, server: Option<usize>, window: &mut Window, cx: &mut App) {
+    let page = match server {
+        Some(i) if i < conns.len() => Page::Server(i),
+        _ => Page::General,
+    };
+    open_page(conns, page, window, cx);
+}
+
+/// Settings at All Servers.
+pub fn open_all_servers(conns: Vec<Entity<ServerConn>>, window: &mut Window, cx: &mut App) {
+    let page = if conns.is_empty() {
+        Page::General
+    } else {
+        Page::AllServers
+    };
+    open_page(conns, page, window, cx);
+}
+
+fn open_page(conns: Vec<Entity<ServerConn>>, page: Page, window: &mut Window, cx: &mut App) {
     if window.has_active_dialog(cx) {
         return;
     }
-    let view = cx.new(|cx| SettingsView::new(conns, server, window, cx));
+    let view = cx.new(|cx| SettingsView::new(conns, page, window, cx));
     let size = window.viewport_size();
     let height = size.height * 0.9;
     window.open_dialog(cx, move |dialog, _, _| {
@@ -63,6 +82,8 @@ enum Page {
     Appearance,
     Chat,
     Terminal,
+    /// Every server at once (`ui::fleet`).
+    AllServers,
     /// A server's settings, by its place among the connections.
     Server(usize),
 }
@@ -74,6 +95,7 @@ impl Page {
             Page::Appearance => "Appearance",
             Page::Chat => "Chat",
             Page::Terminal => "Terminal",
+            Page::AllServers => "All Servers",
             Page::Server(_) => "Server",
         }
     }
@@ -84,6 +106,7 @@ impl Page {
             Page::Appearance => L::Palette,
             Page::Chat => L::MessageSquare,
             Page::Terminal => L::SquareTerminal,
+            Page::AllServers => L::Network,
             Page::Server(_) => L::Server,
         }
     }
@@ -100,6 +123,9 @@ impl Page {
             }
             Page::Chat => "transcript group tool calls runs messages prompt box width limit composer",
             Page::Terminal => "shell opens placement below right copy on select clipboard code font size",
+            Page::AllServers => {
+                "all servers every hub rad version update agents default agent system agent new sessions pair phone qr code devices paired remove revoke"
+            }
             Page::Server(_) => {
                 "server rad version update agents sign in login usage limits default agent system agent new sessions"
             }
@@ -111,6 +137,8 @@ pub struct SettingsView {
     page: Page,
     conns: Vec<Entity<ServerConn>>,
     servers: HashMap<String, Entity<ServerSettingsView>>,
+    /// All Servers, made the first time it shows.
+    fleet: Option<Entity<FleetView>>,
     search: Entity<InputState>,
     text_size: Entity<SliderState>,
     message_size: Entity<SliderState>,
@@ -123,7 +151,7 @@ pub struct SettingsView {
 }
 
 impl SettingsView {
-    fn new(conns: Vec<Entity<ServerConn>>, server: Option<usize>, window: &mut Window, cx: &mut Context<Self>) -> Self {
+    fn new(conns: Vec<Entity<ServerConn>>, page: Page, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let p = prefs(cx).clone();
         let slider = |min: f32, max: f32, value: f32| {
             move |_: &mut Context<SliderState>| SliderState::new().min(min).max(max).step(1.).default_value(value)
@@ -156,12 +184,10 @@ impl SettingsView {
             }),
         ];
         let mut this = Self {
-            page: match server {
-                Some(i) if i < conns.len() => Page::Server(i),
-                _ => Page::General,
-            },
+            page,
             conns,
             servers: HashMap::new(),
+            fleet: None,
             search,
             text_size,
             message_size,
@@ -200,6 +226,9 @@ impl SettingsView {
     /// The pages in the sidebar's order.
     fn pages(&self) -> Vec<Page> {
         let mut pages = vec![Page::General, Page::Appearance, Page::Chat, Page::Terminal];
+        if !self.conns.is_empty() {
+            pages.push(Page::AllServers);
+        }
         pages.extend((0..self.conns.len()).map(Page::Server));
         pages
     }
@@ -662,20 +691,50 @@ impl SettingsView {
         )]
     }
 
-    /// A server's page: its state, Reconnect and Remove, and its settings.
-    fn render_server(&mut self, i: usize, p: &Palette, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let Some(conn) = self.conns.get(i).cloned() else {
-            return vec![caption("No such server.", p).into_any_element()];
-        };
+    /// A server's settings, which its page and All Servers share.
+    fn server_view(&mut self, conn: &Entity<ServerConn>, cx: &mut Context<Self>) -> Entity<ServerSettingsView> {
         let id = conn.read(cx).server_id.clone();
-        let view = self
-            .servers
+        self.servers
             .entry(id)
             .or_insert_with(|| {
                 let conn = conn.clone();
                 cx.new(|cx| ServerSettingsView::new(conn, cx))
             })
-            .clone();
+            .clone()
+    }
+
+    /// All Servers.
+    fn render_all_servers(&mut self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let fleet = match &self.fleet {
+            Some(f) => f.clone(),
+            None => {
+                let servers: Vec<_> = self
+                    .conns
+                    .clone()
+                    .into_iter()
+                    .map(|c| {
+                        let v = self.server_view(&c, cx);
+                        (c, v)
+                    })
+                    .collect();
+                let fleet = cx.new(|cx| FleetView::new(servers, cx));
+                let sub = cx.subscribe(&fleet, |this, _, ev: &FleetEvent, cx| match ev {
+                    FleetEvent::OpenServer(i) => this.show(Page::Server(*i), cx),
+                });
+                self._subscriptions.push(sub);
+                self.fleet = Some(fleet.clone());
+                fleet
+            }
+        };
+        vec![fleet.into_any_element()]
+    }
+
+    /// A server's page: its state, Reconnect and Remove, and its settings.
+    fn render_server(&mut self, i: usize, p: &Palette, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let Some(conn) = self.conns.get(i).cloned() else {
+            return vec![caption("No such server.", p).into_any_element()];
+        };
+        let view = self.server_view(&conn, cx);
         let c = conn.read(cx);
         let (state, color) = match &c.state {
             ConnState::Connected => ("Connected".to_string(), p.green),
@@ -772,8 +831,18 @@ impl SettingsView {
             .filter(|i| self.matches(Page::Server(*i), cx))
             .collect();
         let searching = !self.search.read(cx).value().trim().is_empty();
-        if !servers.is_empty() || !searching {
+        let all = !self.conns.is_empty() && self.matches(Page::AllServers, cx);
+        if !servers.is_empty() || all || !searching {
             list = list.child(heading("Servers"));
+        }
+        if all {
+            list = list.child(item(
+                self,
+                Page::AllServers,
+                Page::AllServers.title().to_string(),
+                None,
+                cx,
+            ));
         }
         for i in servers {
             let c = self.conns[i].read(cx);
@@ -1027,9 +1096,10 @@ impl Render for SettingsView {
             Page::Appearance => self.render_appearance(&p, cx),
             Page::Chat => self.render_chat(&p, cx),
             Page::Terminal => self.render_terminal(&p, cx),
+            Page::AllServers => self.render_all_servers(cx),
             Page::Server(i) => self.render_server(i, &p, cx),
         };
-        let device = !matches!(page, Page::Server(_));
+        let device = !matches!(page, Page::Server(_) | Page::AllServers);
         let at_defaults = Self::at_defaults(prefs(cx));
         let title = self.page_title(page, cx);
         let header = h_flex()

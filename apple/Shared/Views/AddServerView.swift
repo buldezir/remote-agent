@@ -13,8 +13,14 @@ struct AddServerView: View {
     @State private var scanning = false
     @State private var pairing = false
     @State private var error: String?
+    /// The servers of a `pairall` link, which pair in a view of their own.
+    @State private var bundle: [PairingLink]?
 
-    private var link: PairingLink? { PairingLink(string: linkText) }
+    private var request: PairingRequest? { PairingRequest(string: linkText) }
+    private var link: PairingLink? { request?.single }
+    private var bundleLinks: [PairingLink]? {
+        if case .bundle(let links) = request { links } else { nil }
+    }
 
     var body: some View {
         NavigationStack {
@@ -36,6 +42,7 @@ struct AddServerView: View {
                                 .lineLimit(1...4)
                             Button("Paste", systemImage: "doc.on.clipboard") {
                                 linkText = Platform.pasteboardString ?? ""
+                                bundle = bundleLinks
                             }
                             .labelStyle(.iconOnly)
                         }
@@ -53,6 +60,16 @@ struct AddServerView: View {
                             }
                         } header: {
                             Text("Server")
+                        }
+                    } else if let bundleLinks {
+                        Section {
+                            ForEach(Array(bundleLinks.enumerated()), id: \.offset) { _, l in
+                                LabeledContent(l.name) {
+                                    Text(l.urls.first.map(PairBundleView.address) ?? "").scaledFont(.footnote, design: .monospaced)
+                                }
+                            }
+                        } header: {
+                            Text("Servers")
                         }
                     }
 
@@ -82,22 +99,36 @@ struct AddServerView: View {
                     if pairing {
                         ProgressView()
                     } else {
-                        Button("Pair") { Task { await pair() } }
-                            .disabled(link == nil)
+                        if let bundleLinks {
+                            Button("Next") { bundle = bundleLinks }
+                        } else {
+                            Button("Pair") { Task { await pair() } }
+                                .disabled(link == nil)
+                        }
                     }
                 }
             }
             .fullScreenCover(isPresented: $scanning) {
                 QRScannerView { payload in
-                    if PairingLink(string: payload) != nil {
+                    switch PairingRequest(string: payload) {
+                    case .link:
                         linkText = payload
                         scanning = false
                         Task { await pair() }
+                    case .bundle(let links):
+                        linkText = payload
+                        scanning = false
+                        bundle = links
+                    case nil:
+                        break
                     }
                 } onCancel: {
                     scanning = false
                 }
                 .ignoresSafeArea()
+            }
+            .navigationDestination(item: $bundle) { links in
+                PairBundleView(links: links, deviceName: deviceName) { dismiss() }
             }
             .onAppear {
                 if let initialLink, linkText.isEmpty {

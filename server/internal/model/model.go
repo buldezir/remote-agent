@@ -578,6 +578,30 @@ type TerminalList struct {
 	TimeoutDays int            `json:"timeoutDays"`
 }
 
+// Device is a paired client, as device.list shows it.
+type Device struct {
+	ID         string     `json:"id"`
+	Name       string     `json:"name"`
+	CreatedAt  time.Time  `json:"createdAt"`
+	LastSeenAt *time.Time `json:"lastSeenAt,omitempty"`
+	Current    bool       `json:"current,omitempty"` // the device that asked
+}
+
+// DeviceList is device.list's answer, oldest first.
+type DeviceList struct {
+	Devices []Device `json:"devices"`
+}
+
+// PairingLink is device.pairingLink's answer: a new single-use code, and
+// the link `rad pair` would print for it.
+type PairingLink struct {
+	Link      string    `json:"link"` // remoteagent://pair?v=1&name=…&code=…&url=…
+	Name      string    `json:"name"`
+	Code      string    `json:"code"`
+	URLs      []string  `json:"urls"` // base URLs in preference order
+	ExpiresAt time.Time `json:"expiresAt"`
+}
+
 // UpdateInfo is what server.checkUpdate finds out about rad's releases.
 type UpdateInfo struct {
 	Current   string `json:"current"`

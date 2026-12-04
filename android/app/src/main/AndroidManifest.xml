@@ -36,12 +36,14 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- Pairing links from `rad pair`: remoteagent://pair?… -->
+            <!-- Pairing links: remoteagent://pair?… from `rad pair`, and
+                 remoteagent://pairall?… for several servers, from the Mac client. -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="remoteagent" android:host="pair" />
+                <data android:scheme="remoteagent" android:host="pairall" />
             </intent-filter>
         </activity>
 
