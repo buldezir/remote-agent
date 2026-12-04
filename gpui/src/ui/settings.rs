@@ -401,7 +401,8 @@ impl SettingsView {
                         "Session state",
                         Some(
                             "How a session shows that it needs you, works, failed or is unread, \
-                             beside its project's badge. In Projects, a dot before the title says it.",
+                             beside its project's badge, and in Columns, a project shows its most pressing session's. \
+                             In Projects, a dot before the title says it.",
                         ),
                         mark_picker,
                         p,

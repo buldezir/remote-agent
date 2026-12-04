@@ -402,7 +402,7 @@ impl AppView {
         let (lead, gutter_dot) = if !badged {
             (None, dot)
         } else if ring {
-            (Some(state_ring(badges::project_badge(&project, 18., &p), s, &p)), None)
+            (Some(state_ring(&project, 18., Some(s), &p)), None)
         } else {
             let lead = v_flex()
                 .flex_shrink_0()
@@ -1356,7 +1356,7 @@ impl AppView {
     fn collection_row(
         &self,
         id: SharedString,
-        icon: Icon,
+        lead: impl IntoElement,
         title: String,
         count: Option<usize>,
         selected: bool,
@@ -1374,7 +1374,7 @@ impl AppView {
             .cursor_pointer()
             .when(selected, |d| d.bg(p.surface0))
             .when(!selected, |d| d.hover(|d| d.bg(p.surface0.opacity(0.5))))
-            .child(icon.small())
+            .child(lead)
             .child(div().flex_1().min_w_0().truncate().text_sm().child(title))
             .when_some(count, |d, n| d.child(caption(n.to_string(), p)))
             .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
@@ -1389,6 +1389,7 @@ impl AppView {
         let needs = rows.iter().filter(|r| needs_you(&r.session)).count();
         let running = rows.iter().filter(|r| is_busy(&r.session)).count();
         let nonzero = |n: usize| (n > 0).then_some(n);
+        let ring = prefs(cx).state_mark == "ring";
         let mut list = v_flex()
             .id("collections")
             .flex_1()
@@ -1399,7 +1400,7 @@ impl AppView {
         list = list
             .child(self.collection_row(
                 "c-needs".into(),
-                Icon::new(L::Hand).text_color(p.yellow),
+                Icon::new(L::Hand).text_color(p.yellow).small(),
                 "Needs You".into(),
                 nonzero(needs),
                 current == Collection::NeedsYou,
@@ -1410,7 +1411,7 @@ impl AppView {
             ))
             .child(self.collection_row(
                 "c-running".into(),
-                Icon::new(L::CirclePlay).text_color(p.blue),
+                Icon::new(L::CirclePlay).text_color(p.blue).small(),
                 "Running".into(),
                 nonzero(running),
                 current == Collection::Running,
@@ -1421,7 +1422,7 @@ impl AppView {
             ))
             .child(self.collection_row(
                 "c-all".into(),
-                Icon::new(L::Inbox).text_color(p.overlay),
+                Icon::new(L::Inbox).text_color(p.overlay).small(),
                 "All Sessions".into(),
                 nonzero(rows.len()),
                 current == Collection::All,
@@ -1466,10 +1467,17 @@ impl AppView {
                 let pressing = most_pressing(sessions.iter()).cloned();
                 let coll = Collection::Project(project.id.clone());
                 let selected = current == coll && cur_server.as_deref() == Some(server_id.as_str());
+                // As on the session rows: the project's badge in a ring of
+                // its most pressing session's state, or a folder and a dot.
+                let lead = if ring {
+                    state_ring(&project.name, 16., pressing.as_deref(), &p)
+                } else {
+                    Icon::new(L::Folder).text_color(p.overlay).small().into_any_element()
+                };
                 let row = self
                     .collection_row(
                         SharedString::from(format!("c-{server_id}-{}", project.id)),
-                        Icon::new(L::Folder).text_color(p.overlay),
+                        lead,
                         project.name.clone(),
                         Some(sessions.len()),
                         selected,
@@ -1478,7 +1486,9 @@ impl AppView {
                         &p,
                         cx,
                     )
-                    .when_some(pressing.filter(|s| urgency(s) > 0), |d, s| d.child(status_dot(&s, &p)))
+                    .when_some(pressing.filter(|s| !ring && urgency(s) > 0), |d, s| {
+                        d.child(status_dot(&s, &p))
+                    })
                     .context_menu(self.project_menu(ix, project.id.clone(), cx));
                 list = list.child(row);
             }
@@ -1491,7 +1501,7 @@ impl AppView {
         if archived > 0 {
             list = list.child(div().pt_3()).child(self.collection_row(
                 "c-archived".into(),
-                Icon::new(L::Archive).text_color(p.overlay),
+                Icon::new(L::Archive).text_color(p.overlay).small(),
                 "Archived".into(),
                 Some(archived),
                 current == Collection::Archived,
@@ -1820,22 +1830,27 @@ fn row_state(s: &Session, p: &Palette) -> Option<(AnyElement, Hsla)> {
     }
 }
 
-/// A project's badge in a ring of the session's state colour.
-fn state_ring(badge: gpui_kit::Div, s: &Session, p: &Palette) -> AnyElement {
-    let color = match s.status {
+/// A project's badge, `size` points wide, in a ring of the session's state
+/// colour; without a session, or one in no state worth a colour, the ring
+/// is clear.
+fn state_ring(project: &str, size: f32, s: Option<&Session>, p: &Palette) -> AnyElement {
+    let color = s.and_then(|s| match s.status {
         SessionStatus::AwaitingApproval => Some(p.yellow),
         SessionStatus::Error => Some(p.red),
         _ if is_busy(s) => Some(p.blue),
         _ if s.unread => Some(p.accent),
         _ => None,
-    };
+    });
+    let busy = s
+        .is_some_and(|s| is_busy(s) && s.status != SessionStatus::AwaitingApproval && s.status != SessionStatus::Error);
+    // 3 points around the badge, its corners following the badge's.
     let ring = div()
         .absolute()
         .inset_0()
-        .rounded(px(7.))
+        .rounded(px((size / 4.).round() + 2.))
         .border(px(1.5))
         .border_color(color.unwrap_or(gpui_kit::transparent_black()));
-    let ring = if is_busy(s) && s.status != SessionStatus::AwaitingApproval && s.status != SessionStatus::Error {
+    let ring = if busy {
         gpui_kit::AnimationExt::with_animation(
             ring,
             "busy-ring",
@@ -1853,11 +1868,11 @@ fn state_ring(badge: gpui_kit::Div, s: &Session, p: &Palette) -> AnyElement {
         .relative()
         .self_center()
         .flex_shrink_0()
-        .size(px(24.))
+        .size(px(size + 6.))
         .flex()
         .items_center()
         .justify_center()
-        .child(badge)
+        .child(badges::project_badge(project, size, p))
         .child(ring)
         .into_any_element()
 }
