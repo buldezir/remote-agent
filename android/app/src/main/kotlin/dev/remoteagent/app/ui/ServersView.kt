@@ -65,7 +65,7 @@ fun ServersView(
     Screen(
         title = { Text("Servers", style = Type.title) },
         actions = {
-            IconButton(onSettings) { Icon(painterResource(Icons.settings), "Settings") }
+            IconButton(onSettings) { UpdateBadge { Icon(painterResource(Icons.settings), "Settings") } }
             IconButton(onAdd, Modifier.testTag("add-server")) { Icon(painterResource(Icons.add), "Add") }
         },
         bottomBar = LocalTabBar.current,

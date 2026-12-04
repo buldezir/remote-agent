@@ -350,7 +350,7 @@ jobs:
             - **rad** (`rad-<os>-<arch>.tar.gz`): the server for Linux and macOS. Unpack it, put `rad` on your PATH and run `rad serve`. From then on, `rad update` installs new releases.
             - **Remote Agent** (`Remote-Agent-macOS-arm64.zip`): the client app for the Mac, for macOS 13 or later.
             - **Remote Agent Server** (`Remote-Agent-Server-macOS-arm64.zip`): the menu bar app that runs rad on a Mac.
-            - **Remote Agent for Android** (`Remote-Agent-Android.apk`): the client app for Android 16 or later. Open it on the phone and allow installing from your browser; later releases install over it.
+            - **Remote Agent for Android** (`Remote-Agent-Android.apk`): the client app for Android 16 or later. Open it on the phone and allow installing from your browser; from then on it updates itself, from Settings › Updates.
             - **Web client**: the Docker image `ghcr.io/buldezir/remote-agent-web`, tagged `latest` and with the version, such as `0.2.0`. `web/compose.example.yaml` runs it.
 
             Both Mac apps run on Apple silicon; the Server app needs macOS 27. They are signed with Developer ID and notarized by Apple, and update themselves: **Check for Updates…** is in the Remote Agent menu, and in the Server app's menu bar menu. Drag each app into Applications on its own: macOS runs apps dragged in together from a temporary copy, which can't update itself. If an app says it can't be updated, quit it and run `xattr -dr com.apple.quarantine` on it in Applications.

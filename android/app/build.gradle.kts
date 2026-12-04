@@ -29,6 +29,9 @@ android {
         targetSdk = 37
         versionCode = appVersionCode
         versionName = appVersion
+        // Where release builds look for updates: GitHub's API, or a stand-in
+        // for trying them (-PupdateApi=http://127.0.0.1:8000).
+        buildConfigField("String", "UPDATE_API", "\"${providers.gradleProperty("updateApi").getOrElse("https://api.github.com")}\"")
     }
 
     signingConfigs {

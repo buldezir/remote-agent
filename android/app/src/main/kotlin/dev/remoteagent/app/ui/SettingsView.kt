@@ -201,6 +201,7 @@ private fun GeneralSettingsView(onBack: () -> Unit, embedded: Boolean = false) {
                     }
                 }
             }
+            AppUpdatesSection()
             FormSection {
                 Text(
                     "Restore Defaults",

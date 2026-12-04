@@ -316,10 +316,10 @@ fun RowScope.SidebarToolbar(servers: List<ServerState>, onAdd: () -> Unit, onSet
     if (newSession) NewSessionButton(servers)
     // In a menu, as on iPad: a + here would read as a new session, as each server's does.
     Box {
-        IconButton({ menu = true }) { Icon(painterResource(Icons.more), "More") }
+        IconButton({ menu = true }) { UpdateBadge { Icon(painterResource(Icons.more), "More") } }
         DropdownMenu(menu, { menu = false }, containerColor = palette.mantle) {
             MenuItem("Pair a server", Icons.add) { menu = false; onAdd() }
-            MenuItem("Settings", Icons.settings) { menu = false; onSettings() }
+            MenuItem(if (appUpdateWaiting()) "Settings · Update available" else "Settings", Icons.settings) { menu = false; onSettings() }
         }
     }
 }

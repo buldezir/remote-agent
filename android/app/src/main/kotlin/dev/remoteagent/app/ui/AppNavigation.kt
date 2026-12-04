@@ -52,6 +52,8 @@ import kotlinx.serialization.Serializable
 
 val LocalStore = staticCompositionLocalOf<ServerStore> { error("no ServerStore") }
 val LocalSettings = staticCompositionLocalOf<AppSettings> { error("no AppSettings") }
+/** The app updating itself, in release builds only (RemoteAgentApp.updater). */
+val LocalUpdater = staticCompositionLocalOf<dev.remoteagent.core.store.AppUpdater?> { null }
 /** Search across every server: the app's one (RemoteAgentApp.search). */
 val LocalSearch = staticCompositionLocalOf<SessionSearch> { error("no SessionSearch") }
 /** A hardware keyboard's shortcuts, as MainActivity catches them. */
@@ -127,6 +129,7 @@ fun App(
     }
     CompositionLocalProvider(
         LocalStore provides app.store, LocalSettings provides app.settings, LocalSearch provides app.search, LocalShortcuts provides shortcuts,
+        LocalUpdater provides app.updater,
     ) {
         val settings = app.settings
         val follows by settings.state(AppSettings.Keys.interfaceFollowsSystem, true)

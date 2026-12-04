@@ -207,7 +207,7 @@ Pair it: run `server/bin/rad pair --print-url`, and paste the link in **File ›
 
 You need a phone or tablet on Android 16 or later.
 
-- **From a release:** download `Remote-Agent-Android.apk` from [Releases](https://github.com/buldezir/remote-agent/releases) on the phone, open it, and allow installing apps from your browser when Android asks. Later releases install over it.
+- **From a release:** download `Remote-Agent-Android.apk` from [Releases](https://github.com/buldezir/remote-agent/releases) on the phone, open it, and allow installing apps from your browser when Android asks. From then on the app updates itself: it looks for a new release when it opens, puts a dot on Settings when there is one, and installs it from Settings › Updates (Android asks once to let it install apps, then to confirm each update).
 - **From source:** you need the Android SDK and JDK 17 or later; Android Studio brings both. Connect the phone with USB debugging on (Settings › System › Developer options), then:
 
   ```bash
