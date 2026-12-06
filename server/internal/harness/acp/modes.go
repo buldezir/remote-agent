@@ -22,15 +22,16 @@ type nativeMode struct {
 
 // cursorModes are Cursor's, as Claude Code's and Codex's are named. Yolo is
 // Run Everything, --force: Cursor reads --yolo, its alias elsewhere, only
-// for a worktree's trust in ACP. Cursor's --auto-review would be Auto, but
-// its ACP server ignores it, so Auto is Cursor's Agent mode, which asks
-// before what its allowlist doesn't cover. Its Ask mode still works for
-// the sessions that have it.
+// for a worktree's trust in ACP. Auto is Cursor's Agent mode without it.
+// Since Cursor's CLI became Grok Build (2.0), its sessions there run under
+// Grok's auto-review, which lets routine work through and refuses what it
+// judges risky on its own, without asking rad. Its Ask mode still works
+// for the sessions that have it.
 var cursorModes = &modeMap{
 	modes: []model.Choice{
 		{ID: "yolo", Name: "Yolo", Description: "Never ask: edit and run anything"},
 		{ID: "plan", Name: "Plan", Description: "Read-only; propose a plan first"},
-		{ID: "auto", Name: "Auto", Description: "Ask before commands Cursor's allowlist doesn't cover"},
+		{ID: "auto", Name: "Auto", Description: "Cursor's reviewer runs the safe actions and refuses the risky ones"},
 	},
 	defaultMode: "yolo",
 	agentMode:   "auto",
