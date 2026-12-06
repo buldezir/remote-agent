@@ -26,9 +26,11 @@ use serde_json::{Value, json};
 use crate::conn::ServerConn;
 use crate::images::Prepared;
 use crate::protocol::{BackgroundTask, Command, ImageRef, Item, Project, RpcError, Session, SessionStatus, Turn};
+use crate::store::prefs::AgentChoice;
 use crate::store::search::find_matches;
 use crate::store::session::{Outgoing, SessionState};
 use crate::store::tool_runs::{ToolRun, TranscriptRow, tool_runs, transcript_rows};
+use crate::ui::agent_picker::{AgentChanged, AgentPicker};
 use crate::ui::command_picker::{CommandPicker, CommandSource, Lookup};
 use crate::ui::dialogs;
 use crate::ui::mention_picker::{MentionPicker, SessionSource, sync_tokens};
@@ -155,6 +157,12 @@ pub struct SessionView {
     next_attachment: u64,
     pub(crate) commands: Entity<CommandPicker>,
     pub(crate) mentions: Entity<MentionPicker>,
+    /// The composer's agent pill: the new session form's picker, kept to
+    /// the session's agent, model and effort, which a pick changes.
+    pub(crate) agent: Entity<AgentPicker>,
+    /// What `agent` was last set to from the session: its agent, model and
+    /// effort, and whether the agent's options were listed by then.
+    agent_synced: Option<(String, String, String, bool)>,
     pub(crate) find: Option<Find>,
     /// The item a search opened the session at, lit for a moment.
     pub(crate) flash: Option<String>,
@@ -215,6 +223,11 @@ impl SessionView {
             MentionPicker::new(composer.clone(), source, cx)
         });
         let speech = cx.new(SpeechState::new);
+        let agent = cx.new(|cx| {
+            let mut picker = AgentPicker::new(conn.clone(), window, cx);
+            picker.remember = Some(conn.read(cx).server_id.clone());
+            picker
+        });
         let subscriptions = vec![
             cx.observe_in(&conn, window, |this, _, window, cx| {
                 this.refresh(cx);
@@ -222,6 +235,10 @@ impl SessionView {
                 this.try_jump(cx);
                 this.update_placeholder(window, cx);
                 this.count_changes(false, cx);
+                this.sync_agent(window, cx);
+            }),
+            cx.subscribe_in(&agent, window, |this, _, _: &AgentChanged, window, cx| {
+                this.agent_changed(window, cx)
             }),
             cx.subscribe_in(&composer, window, |this, _, event, window, cx| match event {
                 InputEvent::PressEnter { shift, secondary } => this.composer_enter(*shift, *secondary, window, cx),
@@ -262,6 +279,8 @@ impl SessionView {
             next_attachment: 0,
             commands,
             mentions,
+            agent,
+            agent_synced: None,
             find: None,
             flash: None,
             jump_to,
@@ -291,7 +310,78 @@ impl SessionView {
         this.try_jump(cx);
         this.count_changes(false, cx);
         this.restore_terminal(window, cx);
+        this.sync_agent(window, cx);
         this
+    }
+
+    /// Sets the agent pill's picker to the session's agent, model and effort
+    /// when they change, or once the agent's options are listed.
+    fn sync_agent(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let conn = self.conn.read(cx);
+        let Some(s) = conn.session(&self.session_id) else {
+            return;
+        };
+        let listed = conn.harness(&s.harness).is_some();
+        let now = (
+            s.harness.clone(),
+            s.model.clone().unwrap_or_default(),
+            s.effort.clone().unwrap_or_default(),
+            listed,
+        );
+        if self.agent_synced.as_ref() == Some(&now) {
+            return;
+        }
+        let choice = AgentChoice {
+            harness: s.harness.clone(),
+            model: s.model.clone(),
+            effort: s.effort.clone(),
+            mode: s.mode.clone(),
+        };
+        self.agent_synced = Some(now);
+        self.agent
+            .update(cx, |a, cx| a.choose(&choice.harness, Some(&choice), window, cx));
+    }
+
+    /// Sends what the agent pill's picker changed to, unless it is what the
+    /// session has. One the server refuses puts the picker back.
+    fn agent_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let agent = self.agent.read(cx);
+        let Some(choice) = agent.choice(cx).filter(|_| agent.usable(cx)) else {
+            return;
+        };
+        let conn = self.conn.read(cx);
+        let Some(s) = conn.session(&self.session_id) else {
+            return;
+        };
+        let (model, effort) = (
+            choice.model.clone().unwrap_or_default(),
+            choice.effort.clone().unwrap_or_default(),
+        );
+        if choice.harness == s.harness
+            && model == s.model.clone().unwrap_or_default()
+            && effort == s.effort.clone().unwrap_or_default()
+        {
+            return;
+        }
+        let server = conn.server_id.clone();
+        let call = conn.call(
+            "session.setModel",
+            crate::protocol::set_model_params(&self.session_id, &choice.harness, &model, &effort),
+        );
+        update_prefs(cx, |p| {
+            p.remember_agent_model(&server, AgentChoice { mode: None, ..choice })
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            if let Err(e) = call.await {
+                let _ = this.update_in(cx, |this, window, cx| {
+                    this.error = Some(explain(&e));
+                    this.agent_synced = None;
+                    this.sync_agent(window, cx);
+                    cx.notify();
+                });
+            }
+        })
+        .detach();
     }
 
     /// The id of the server the session is on.

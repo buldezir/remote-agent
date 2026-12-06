@@ -8,7 +8,7 @@ use std::sync::Arc;
 use gpui_kit::assets::IconName as L;
 use gpui_kit::component::button::{Button, ButtonVariant, ButtonVariants as _};
 use gpui_kit::component::input::{Paste, Textarea};
-use gpui_kit::component::menu::{DropdownMenu as _, PopupMenu, PopupMenuItem};
+use gpui_kit::component::menu::{DropdownMenu as _, PopupMenuItem};
 use gpui_kit::component::spinner::Spinner;
 use gpui_kit::component::{Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 use gpui_kit::{
@@ -21,7 +21,6 @@ use serde_json::json;
 use super::{AttachState, Attachment, SessionView, explain};
 use crate::images::{Loaded, Prepared, prepare};
 use crate::protocol::{ImageRef, WorkspaceKind};
-use crate::store::prefs::{AgentChoice, starting_model};
 use crate::ui::badges::{harness_icon, model_name};
 use crate::ui::command_picker::CommandPicker;
 use crate::ui::common::caption;
@@ -494,7 +493,8 @@ impl SessionView {
     }
 
     /// The agent, model and effort the session runs with. On a server that
-    /// changes them, the pill's menu does; on an older one it stays greyed.
+    /// changes them, the pill opens the new session form's popover, where a
+    /// pick changes them; on an older one it stays greyed.
     fn agent_pill(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let p = Palette::of(cx);
         let conn = self.conn.read(cx);
@@ -520,185 +520,14 @@ impl SessionView {
             Some(e) => format!("{model} {e}"),
             None => model,
         };
-        let icon = harness_icon(&s.harness, &p);
         let switch = conn.info.as_ref().is_some_and(|i| i.model_switch) && !s.archived;
         if !switch {
+            let icon = harness_icon(&s.harness, &p);
             return Some(prompt_box::fixed_pill("agent-pill", Some(icon), label));
         }
-        let sid = s.id.clone();
-        let current_harness = s.harness.clone();
-        let current_model = s.model.clone().unwrap_or_default();
-        let current_effort = s.effort.clone().unwrap_or_default();
-        // Another agent starts from the model and effort last used with it,
-        // as the other clients' pickers do.
-        let server = conn.server_id.clone();
-        let remembered = crate::ui::state::prefs(cx);
-        let agents: Vec<(String, String, String, String)> = conn
-            .harnesses
-            .as_deref()
-            .map(|list| {
-                list.iter()
-                    .filter(|h| h.usable())
-                    .map(|h| {
-                        let (model, effort) = starting_model(h, remembered.agent_model(&server, &h.id));
-                        (h.id.clone(), h.name.clone(), model, effort)
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-        let info = harness.cloned();
-        let view = cx.entity().downgrade();
-        Some(prompt_box::pill_menu(
-            "agent-pill",
-            Some(icon),
-            label,
-            Some("Change the agent, model or effort".into()),
-            move |mut menu, window, cx| {
-                let send = {
-                    let (view, sid, server) = (view.clone(), sid.clone(), server.clone());
-                    std::rc::Rc::new(move |harness: String, model: String, effort: String, cx: &mut App| {
-                        let _ = view.update(cx, |v, cx| {
-                            v.run(
-                                "session.setModel",
-                                crate::protocol::set_model_params(&sid, &harness, &model, &effort),
-                                cx,
-                            );
-                        });
-                        crate::ui::state::update_prefs(cx, |p| {
-                            p.remember_agent_model(
-                                &server,
-                                AgentChoice {
-                                    harness: harness.clone(),
-                                    model: (!model.is_empty()).then(|| model.clone()),
-                                    effort: (!effort.is_empty()).then(|| effort.clone()),
-                                    mode: None,
-                                },
-                            )
-                        });
-                    })
-                };
-                if !agents.is_empty() {
-                    let (send, agents, harness_now, model_now, effort_now) = (
-                        send.clone(),
-                        agents.clone(),
-                        current_harness.clone(),
-                        current_model.clone(),
-                        current_effort.clone(),
-                    );
-                    menu = menu.submenu("Agent", window, cx, move |mut sub, _, _| {
-                        for (id, name, last_model, last_effort) in &agents {
-                            let same = *id == harness_now;
-                            let (model, effort) = if same {
-                                (model_now.clone(), effort_now.clone())
-                            } else {
-                                (last_model.clone(), last_effort.clone())
-                            };
-                            let (send, id) = (send.clone(), id.clone());
-                            sub = sub.item(
-                                PopupMenuItem::new(name.clone())
-                                    .checked(same)
-                                    .on_click(move |_, _, cx| send(id.clone(), model.clone(), effort.clone(), cx)),
-                            );
-                        }
-                        sub
-                    });
-                }
-                if let Some(h) = info.clone() {
-                    let send_model = send.clone();
-                    let (harness_id, model_now, effort_now) =
-                        (current_harness.clone(), current_model.clone(), current_effort.clone());
-                    let models = h.models.clone();
-                    let free = h.caps.free_model;
-                    menu = menu.submenu("Model", window, cx, {
-                        let h = h.clone();
-                        let send = send_model;
-                        move |mut sub, _window, _| {
-                            let keep = |id: &str, effort: &str| -> String {
-                                if effort.is_empty() {
-                                    return String::new();
-                                }
-                                let offered = h.efforts_for((!id.is_empty()).then_some(id));
-                                if offered.iter().any(|c| c.id == effort) {
-                                    effort.to_string()
-                                } else {
-                                    String::new()
-                                }
-                            };
-                            let add = |sub: PopupMenu, id: String, name: String, checked: bool| -> PopupMenu {
-                                let (send, harness, effort) =
-                                    (send.clone(), harness_id.clone(), keep(&id, &effort_now));
-                                sub.item(PopupMenuItem::new(name).checked(checked).on_click(move |_, _, cx| {
-                                    send(harness.clone(), id.clone(), effort.clone(), cx);
-                                }))
-                            };
-                            sub = add(sub, String::new(), "Default".into(), model_now.is_empty());
-                            for m in &models {
-                                sub = add(sub, m.id.clone(), m.name.clone(), m.id == model_now);
-                            }
-                            if free && !model_now.is_empty() && !models.iter().any(|m| m.id == model_now) {
-                                sub = add(sub, model_now.clone(), model_now.clone(), true);
-                            }
-                            if free {
-                                let (send, harness, initial) = (
-                                    send.clone(),
-                                    harness_id.clone(),
-                                    if models.iter().any(|m| m.id == model_now) {
-                                        String::new()
-                                    } else {
-                                        model_now.clone()
-                                    },
-                                );
-                                sub = sub.item(PopupMenuItem::new("Custom…").on_click(move |_, window, cx| {
-                                    let (send, harness) = (send.clone(), harness.clone());
-                                    dialogs::prompt_text(
-                                        window,
-                                        cx,
-                                        "Model",
-                                        "The model id the agent should use.",
-                                        "provider/model",
-                                        &initial,
-                                        "Use",
-                                        gpui_kit::component::button::ButtonVariant::Primary,
-                                        move |text, _, cx| {
-                                            if !text.is_empty() {
-                                                send(harness.clone(), text, String::new(), cx);
-                                            }
-                                        },
-                                    );
-                                }));
-                            }
-                            sub
-                        }
-                    });
-                    let efforts = h
-                        .efforts_for((!current_model.is_empty()).then_some(current_model.as_str()))
-                        .to_vec();
-                    if !efforts.is_empty() {
-                        let (send, harness_id, model_now, effort_now) = (
-                            send.clone(),
-                            current_harness.clone(),
-                            current_model.clone(),
-                            current_effort.clone(),
-                        );
-                        menu = menu.submenu("Effort", window, cx, move |mut sub, _, _| {
-                            let add = |sub: PopupMenu, id: String, name: String| -> PopupMenu {
-                                let (send, harness, model, checked) =
-                                    (send.clone(), harness_id.clone(), model_now.clone(), id == effort_now);
-                                sub.item(PopupMenuItem::new(name).checked(checked).on_click(move |_, _, cx| {
-                                    send(harness.clone(), model.clone(), id.clone(), cx);
-                                }))
-                            };
-                            sub = add(sub, String::new(), "Default".into());
-                            for e in &efforts {
-                                sub = add(sub, e.id.clone(), e.name.clone());
-                            }
-                            sub
-                        });
-                    }
-                }
-                menu
-            },
-        ))
+        // The new session form's picker, which keeps the session's label: the
+        // model its agent reports running.
+        Some(self.agent.update(cx, |a, cx| a.pill_labelled(Some(label), cx)))
     }
 
     /// The row under the box: where the session works, which it keeps, and

@@ -43,6 +43,9 @@ pub struct AgentPicker {
     mode: String,
     /// The agents that can't be used, opened to what each lacks.
     unavailable_open: bool,
+    /// The server whose agents' last models (`Prefs::agent_model`) another
+    /// agent starts from, when picked; else it starts from its defaults.
+    pub remember: Option<String>,
 }
 
 /// One of the chosen agent's options: its control, and the choice's name
@@ -64,6 +67,7 @@ impl AgentPicker {
             effort: String::new(),
             mode: String::new(),
             unavailable_open: false,
+            remember: None,
         }
     }
 
@@ -195,7 +199,11 @@ impl AgentPicker {
                     })
                     .on_click(cx.listener(move |this, _: &ClickEvent, window, cx| {
                         if this.harness.as_deref() != Some(id.as_str()) {
-                            this.choose(&id, None, window, cx)
+                            let last = this
+                                .remember
+                                .as_ref()
+                                .and_then(|server| crate::ui::state::prefs(cx).agent_model(server, &id).cloned());
+                            this.choose(&id, last.as_ref(), window, cx)
                         }
                     })),
             );
@@ -398,13 +406,19 @@ impl AgentPicker {
     /// the agents that can't start a session are in it too, with what they
     /// lack, and each agent's usage.
     pub fn pill(&self, cx: &mut Context<Self>) -> AnyElement {
+        self.pill_labelled(None, cx)
+    }
+
+    /// The pill with a label of the caller's, such as the model a session's
+    /// agent reports running.
+    pub fn pill_labelled(&self, label: Option<String>, cx: &mut Context<Self>) -> AnyElement {
         let p = Palette::of(cx);
         let ready = self.usable(cx);
         let icon = self
             .harness
             .as_deref()
             .map(|id| crate::ui::badges::harness_icon(id, &p));
-        let label = self.pill_label(cx);
+        let label = label.unwrap_or_else(|| self.pill_label(cx));
         let mut button = crate::ui::prompt_box::pill("agent-pill", icon, label);
         if !ready {
             button = button.text_color(p.yellow);

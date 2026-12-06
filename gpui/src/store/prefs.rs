@@ -9,8 +9,6 @@ use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use crate::protocol::HarnessInfo;
-
 /// The agent a new session form starts with when the server names no default.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -143,25 +141,6 @@ impl Prefs {
     }
 }
 
-/// The model and effort to start `h` with from ones used before: each only
-/// while the agent still offers it (a model it doesn't list, when it takes
-/// any), else its default, "".
-pub fn starting_model(h: &HarnessInfo, last: Option<&AgentChoice>) -> (String, String) {
-    let model = last
-        .and_then(|c| c.model.clone())
-        .filter(|m| !m.is_empty() && (h.caps.free_model || h.models.iter().any(|c| &c.id == m)))
-        .unwrap_or_default();
-    let effort = last
-        .and_then(|c| c.effort.clone())
-        .filter(|e| {
-            h.efforts_for((!model.is_empty()).then_some(model.as_str()))
-                .iter()
-                .any(|c| &c.id == e)
-        })
-        .unwrap_or_default();
-    (model, effort)
-}
-
 impl Default for Prefs {
     fn default() -> Self {
         Self {
@@ -275,44 +254,26 @@ mod tests {
     }
 
     #[test]
-    fn starts_an_agent_from_its_last_model() {
-        let claude: HarnessInfo = serde_json::from_value(serde_json::json!({
-            "id": "claude", "name": "Claude Code", "installed": true, "authOk": true,
-            "models": [
-                {"id": "opus", "name": "Opus", "efforts": [{"id": "high", "name": "High"}, {"id": "max", "name": "Max"}]},
-                {"id": "haiku", "name": "Haiku"}
-            ],
-            "efforts": [{"id": "low", "name": "Low"}, {"id": "high", "name": "High"}]
-        }))
-        .unwrap();
+    fn remembers_each_agents_model() {
         let mut p = Prefs::default();
-        assert_eq!(
-            starting_model(&claude, p.agent_model("srv", "claude")),
-            (String::new(), String::new())
-        );
+        assert!(p.agent_model("srv", "claude").is_none());
         // A new session's choice, until a switch remembers one of its own.
         p.last_agent
             .insert("srv".into(), choice("claude", Some("haiku"), Some("low")));
         assert_eq!(
-            starting_model(&claude, p.agent_model("srv", "claude")),
-            ("haiku".into(), "low".into())
+            p.agent_model("srv", "claude"),
+            Some(&choice("claude", Some("haiku"), Some("low")))
         );
         assert!(p.agent_model("srv", "codex").is_none() && p.agent_model("other", "claude").is_none());
         p.remember_agent_model("srv", choice("claude", Some("opus"), Some("max")));
+        p.remember_agent_model("srv", choice("codex", None, Some("high")));
         assert_eq!(
-            starting_model(&claude, p.agent_model("srv", "claude")),
-            ("opus".into(), "max".into())
+            p.agent_model("srv", "claude"),
+            Some(&choice("claude", Some("opus"), Some("max")))
         );
-        // What the agent no longer offers gives way to its default.
-        p.remember_agent_model("srv", choice("claude", Some("gone"), Some("max")));
         assert_eq!(
-            starting_model(&claude, p.agent_model("srv", "claude")),
-            (String::new(), String::new())
-        );
-        p.remember_agent_model("srv", choice("claude", Some("haiku"), Some("max")));
-        assert_eq!(
-            starting_model(&claude, p.agent_model("srv", "claude")),
-            ("haiku".into(), String::new())
+            p.agent_model("srv", "codex"),
+            Some(&choice("codex", None, Some("high")))
         );
     }
 }
