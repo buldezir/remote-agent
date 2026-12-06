@@ -535,13 +535,22 @@ func lastLine(s string) string {
 // options each session takes as it opens.
 var knownCommands = map[string]struct {
 	update, login []string
+	loginEnv      map[string]string
 	modes         *modeMap
 	settings      []setting
 }{
-	"cursor-agent": {update: []string{"update"}, login: []string{"login"}, modes: cursorModes, settings: cursorSettings},
-	"agent":        {update: []string{"update"}, login: []string{"login"}, modes: cursorModes, settings: cursorSettings}, // Cursor's other name
+	"cursor-agent": {update: []string{"update"}, login: []string{"login"}, loginEnv: cursorLoginEnv, modes: cursorModes, settings: cursorSettings},
+	"agent":        {update: []string{"update"}, login: []string{"login"}, loginEnv: cursorLoginEnv, modes: cursorModes, settings: cursorSettings}, // Cursor's other name
 	"opencode":     {update: []string{"upgrade"}},
 }
+
+// cursorLoginEnv skips the menu Cursor's CLI opens on Grok Build (2.0),
+// "Sign in with Cursor" or "with Grok", which waits for a key and prints no
+// link until then; without it, the CLI signs in with Cursor at once, as the
+// CLI before it did: a cursor.com link that works from any device, while it
+// waits for the sign-in there. Grok's own sign-in redirects to a port on
+// this machine, which a phone can't reach.
+var cursorLoginEnv = map[string]string{"GROK_SIGN_IN_CHOOSER": "0"}
 
 // setting is a config option rad sets as a session opens, where the
 // session's model has it.
@@ -582,5 +591,13 @@ func (h *Harness) UpdateCommand() (harness.Command, bool) {
 func (h *Harness) LoginCommand() (harness.Command, bool) {
 	_, def := h.known()
 	args, ok := harness.Configured(h.agent.Login, def)
-	return harness.Command{Args: args, Env: h.agent.Env}, ok
+	env := maps.Clone(knownCommands[filepath.Base(h.agent.Command)].loginEnv)
+	if env == nil {
+		env = map[string]string{}
+	}
+	maps.Copy(env, h.agent.Env)
+	if len(env) == 0 {
+		env = nil
+	}
+	return harness.Command{Args: args, Env: env}, ok
 }

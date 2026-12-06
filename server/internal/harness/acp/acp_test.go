@@ -534,3 +534,19 @@ func TestMaintenanceCommands(t *testing.T) {
 		}
 	}
 }
+
+// Cursor's CLI on Grok Build asks which way to sign in before it prints a
+// link; rad's sign-in skips that menu, and keeps the agent's own variables.
+func TestCursorLoginSkipsChooser(t *testing.T) {
+	l, _ := New(config.ACPAgent{ID: "cursor", Command: "cursor-agent", Env: map[string]string{"GROK_HOME": "/g"}}).LoginCommand()
+	if l.Env["GROK_SIGN_IN_CHOOSER"] != "0" || l.Env["GROK_HOME"] != "/g" {
+		t.Errorf("cursor login env = %v", l.Env)
+	}
+	l, _ = New(config.ACPAgent{ID: "cursor", Command: "cursor-agent", Env: map[string]string{"GROK_SIGN_IN_CHOOSER": "1"}}).LoginCommand()
+	if l.Env["GROK_SIGN_IN_CHOOSER"] != "1" {
+		t.Errorf("the agent's env should win: %v", l.Env)
+	}
+	if l, _ := New(config.ACPAgent{ID: "opencode", Command: "opencode", Login: []string{"opencode", "auth"}}).LoginCommand(); l.Env != nil {
+		t.Errorf("opencode login env = %v", l.Env)
+	}
+}
