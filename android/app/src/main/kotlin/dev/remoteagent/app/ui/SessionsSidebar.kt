@@ -49,9 +49,17 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -149,11 +157,23 @@ fun SidebarSearchField(background: Color, modifier: Modifier = Modifier) {
     var text by remember { mutableStateOf(search.query.value) }
     LaunchedEffect(query) { search.query.value.let { if (it != text) text = it } }
     val focus = remember { FocusRequester() }
+    // Android gives a new window's focus to its first focusable view, and
+    // Compose passes it on to its first focusable node: this field, and on a
+    // large screen the keyboard then opens at launch. So the field takes focus
+    // only when asked: a tap, Ctrl+Shift+F, or moving the focus with a
+    // keyboard.
+    var focusAsked by remember { mutableStateOf(false) }
+    val inputMode = LocalInputModeManager.current
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
     val shortcuts = LocalShortcuts.current
     LaunchedEffect(shortcuts) {
-        shortcuts.collect { if (it == Shortcut.SEARCH_SESSIONS) runCatching { focus.requestFocus() } }
+        shortcuts.collect {
+            if (it == Shortcut.SEARCH_SESSIONS) {
+                focusAsked = true
+                runCatching { focus.requestFocus() }
+            }
+        }
     }
     fun change(value: String) {
         text = value
@@ -175,7 +195,17 @@ fun SidebarSearchField(background: Color, modifier: Modifier = Modifier) {
                 cursorBrush = SolidColor(palette.accent),
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
-                modifier = Modifier.weight(1f).padding(vertical = 9.dp).focusRequester(focus)
+                modifier = Modifier.weight(1f).padding(vertical = 9.dp)
+                    // Before the field's own tap, which focuses it.
+                    .pointerInput(Unit) {
+                        awaitEachGesture {
+                            awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                            focusAsked = true
+                        }
+                    }
+                    .focusProperties { canFocus = focusAsked || inputMode.inputMode == InputMode.Keyboard }
+                    .onFocusChanged { if (!it.hasFocus) focusAsked = false }
+                    .focusRequester(focus)
                     .onPreviewKeyEvent {
                         if (it.key == Key.Escape && it.type == KeyEventType.KeyDown) {
                             change("")
