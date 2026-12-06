@@ -25,6 +25,8 @@ final class TestServer: @unchecked Sendable {
     private let renames: Bool
     /// `server.info` offers `session.unarchive`.
     private let unarchives: Bool
+    /// `server.info` offers `session.setModel`.
+    private let modelSwitch: Bool
 
     /// How the server answers `session.search`, which `server.info` then
     /// offers: with the sessions in the index whose title holds the query.
@@ -42,12 +44,13 @@ final class TestServer: @unchecked Sendable {
     private var recorded: [Call] = []
 
     init(index: [String] = [], name: String = "Test", search: Search? = nil, renames: Bool = false,
-         unarchives: Bool = false) throws {
+         unarchives: Bool = false, modelSwitch: Bool = false) throws {
         self.index = index
         self.name = name
         self.search = search
         self.renames = renames
         self.unarchives = unarchives
+        self.modelSwitch = modelSwitch
         let ws = NWProtocolWebSocket.Options()
         ws.autoReplyPing = false
         let params = NWParameters.tcp
@@ -121,7 +124,8 @@ final class TestServer: @unchecked Sendable {
         case "server.info":
             result = #"{"serverId":"srv","name":"\#(name)","protocolVersion":1,"version":"0.1""#
                 + (search == nil ? "" : #","search":true"#) + (renames ? #","rename":true"# : "")
-                + (unarchives ? #","unarchive":true"# : "") + "}"
+                + (unarchives ? #","unarchive":true"# : "")
+                + (modelSwitch ? #","modelSwitch":true"# : "") + "}"
         case "session.commands":
             send(c, Data(#"{"id":\#(id),"error":{"code":"method_not_found","message":"old server"}}"#.utf8), opcode: .text)
             return
@@ -153,6 +157,13 @@ final class TestServer: @unchecked Sendable {
             let named = title.isEmpty ? #""title":"\#(sid)","# : #""title":"\#(title)","customTitle":true,"#
             result = #"{"id":"\#(sid)","projectId":"p","harness":"fake","status":"idle","archived":false,"#
                 + named + #""workspace":{"kind":"root","path":"/tmp/p"},"createdAt":"2026-01-01T00:00:00Z","updatedAt":"2026-01-01T00:00:00Z"}"#
+        case "session.setModel":
+            let sid = params?["sessionId"] as? String ?? ""
+            let harness = params?["harness"] as? String ?? "fake"
+            let model = params?["model"] as? String ?? ""
+            let effort = params?["effort"] as? String ?? ""
+            result = #"{"id":"\#(sid)","projectId":"p","harness":"\#(harness)","model":"\#(model)","effort":"\#(effort)","status":"idle","title":"\#(sid)","archived":false,"#
+                + #""workspace":{"kind":"root","path":"/tmp/p"},"createdAt":"2026-01-01T00:00:00Z","updatedAt":"2026-01-01T00:00:00Z"}"#
         case "session.unarchive":
             // The session, out of the archive.
             let sid = params?["sessionId"] as? String ?? ""

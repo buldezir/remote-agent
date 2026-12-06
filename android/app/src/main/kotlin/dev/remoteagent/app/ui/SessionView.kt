@@ -8,7 +8,13 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.window.Dialog
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.rememberUpdatedState
@@ -258,6 +264,7 @@ private fun SessionScreen(
     // A fork continues after a turn that ended, archived sessions' too.
     val canFork = info?.forks == true && session != null && turns.values.any { it.status != TurnStatus.RUNNING }
     var showRename by rememberSaveable { mutableStateOf(false) }
+    var showModel by rememberSaveable { mutableStateOf(false) }
     // Archived sessions are renamed too.
     val canRename = info?.rename == true && session != null
     var showCommit by rememberSaveable { mutableStateOf(false) }
@@ -579,7 +586,11 @@ private fun SessionScreen(
     val flashColor = palette.accent
 
     Screen(
-        title = { SessionTitle(session, harness) },
+        title = {
+            SessionTitle(session, harness, switchable = info?.modelSwitch == true && session?.archived != true) {
+                showModel = true
+            }
+        },
         onBack = onBack,
         actions = {
             session?.pullRequest?.let { PullRequestButton(it) }
@@ -792,6 +803,9 @@ private fun SessionScreen(
         )
     }
     RenameSessionDialog(session?.takeIf { showRename }?.let { SessionRequest(it, connection) }, onDismiss = { showRename = false })
+    session?.takeIf { showModel }?.let {
+        ModelSwitchDialog(connection, store, it, onDismiss = { showModel = false })
+    }
     if (showFork && session != null) {
         ForkSessionDialog(connection, store, onDismiss = { showFork = false }, onForked = { forked, empty ->
             showFork = false
@@ -931,12 +945,121 @@ private fun BackgroundTasks(tasks: List<BackgroundTask>) {
     }
 }
 
+/** The subtitle's picker: the agent, model and effort. Permissions stay in the session menu. */
 @Composable
-private fun SessionTitle(session: Session?, harness: HarnessInfo?) {
+private fun ModelSwitchDialog(connection: ServerConnection, store: SessionStore, session: Session, onDismiss: () -> Unit) {
+    val settings = LocalSettings.current
+    val harnesses by connection.harnesses.collectAsStateWithLifecycle()
+    val limits by connection.limits.collectAsStateWithLifecycle()
+    val scope = rememberCoroutineScope()
+    var harnessID by remember { mutableStateOf(session.harness) }
+    var model by remember { mutableStateOf("") }
+    var customModel by remember { mutableStateOf("") }
+    var effort by remember { mutableStateOf("") }
+    var error by remember { mutableStateOf<String?>(null) }
+    var saving by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (connection.harnesses.value == null) connection.refreshHarnesses()
+    }
+    val harness = harnesses?.firstOrNull { it.id == harnessID }
+    LaunchedEffect(harnessID, harness != null) {
+        val h = harness ?: return@LaunchedEffect
+        val own = harnessID == session.harness
+        val c = AgentChoices.of(
+            h,
+            if (own) session.model else settings.get(Keys.lastModel(h.id)),
+            if (own) session.effort else settings.get(Keys.lastEffort(h.id)),
+            h.defaultMode,
+        )
+        model = c.model
+        customModel = c.customModel
+        effort = c.effort
+    }
+    fun chooseModel(id: String) {
+        model = id
+        val h = harness ?: return
+        val chosen = chosenModel(h, id, customModel)
+        if (effort.isNotEmpty() && h.efforts(chosen).none { it.id == effort }) effort = ""
+    }
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            Modifier
+                .widthIn(max = 480.dp)
+                .fillMaxWidth()
+                .background(palette.base, RoundedCornerShape(16.dp))
+                .verticalScroll(rememberScrollState()),
+        ) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                TextButton(onClick = onDismiss) { Text("Cancel") }
+                Text("Agent", style = Type.headline, color = palette.text, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
+                TextButton(
+                    onClick = {
+                        val h = harness ?: return@TextButton
+                        if (saving || !h.usable) return@TextButton
+                        saving = true
+                        error = null
+                        val id = chosenModel(h, model, customModel) ?: ""
+                        scope.launch {
+                            try {
+                                store.setModel(h.id, id, effort)
+                                settings.put(Keys.lastModel(h.id), id)
+                                settings.put(Keys.lastEffort(h.id), effort)
+                                onDismiss()
+                            } catch (e: Exception) {
+                                error = e.message ?: "The request failed"
+                                saving = false
+                            }
+                        }
+                    },
+                    enabled = !saving && harness?.usable == true,
+                ) { Text(if (saving) "…" else "Change") }
+            }
+            AgentSection(harnesses, harnessID, limits) { harnessID = it }
+            if (harness != null) {
+                FormSection("Options") {
+                    val models = harness.models ?: emptyList()
+                    if (models.isNotEmpty()) {
+                        val options = listOf("" to "Default") + models.map { it.id to it.name } +
+                            (if (harness.caps.freeModel) listOf(CUSTOM to "Custom…") else emptyList())
+                        PickerRow("Model", options.firstOrNull { it.first == model }?.second ?: "Default", options, onSelect = ::chooseModel)
+                    }
+                    if (model == CUSTOM || (harness.caps.freeModel && models.isEmpty())) {
+                        if (models.isNotEmpty()) FormDivider()
+                        FormTextField(
+                            customModel,
+                            {
+                                customModel = it
+                                if (effort.isNotEmpty() && harness.efforts(it.ifEmpty { null }).none { e -> e.id == effort }) effort = ""
+                            },
+                            "Model id",
+                            keyboardOptions = KeyboardOptions(autoCorrectEnabled = false, capitalization = KeyboardCapitalization.None),
+                        )
+                    }
+                    val efforts = harness.efforts(chosenModel(harness, model, customModel))
+                    if (efforts.isNotEmpty()) {
+                        FormDivider()
+                        val options = listOf("" to "Default") + efforts.map { it.id to it.name }
+                        PickerRow("Effort", options.firstOrNull { it.first == effort }?.second ?: "Default", options) { effort = it }
+                    }
+                }
+            }
+            error?.let {
+                Text(it, color = palette.red, style = Type.subheadline, modifier = Modifier.padding(12.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun SessionTitle(session: Session?, harness: HarnessInfo?, switchable: Boolean = false, onSwitch: () -> Unit = {}) {
     Column {
         Text(session?.title ?: "", style = Type.subheadline.copy(fontWeight = FontWeight.SemiBold), color = palette.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (session != null) {
-            Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = if (switchable) Modifier.clickable(onClick = onSwitch) else Modifier,
+            ) {
                 HarnessIcon(session.harness, Modifier.size(12.dp))
                 Text(subtitle(session, harness), style = Type.caption2, color = palette.subtext, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
                 session.context?.fraction?.let {

@@ -112,6 +112,10 @@ type Session struct {
 	BackgroundTasks []BackgroundTask `json:"backgroundTasks,omitempty"`
 	// ForkedFrom: the session this one is a fork of (session.fork).
 	ForkedFrom *ForkedFrom `json:"forkedFrom,omitempty"`
+	// HandoffFrom is the agent this session switched away from, until the
+	// next prompt has carried the conversation to the new one. Clients
+	// don't show it; the notice in the transcript does.
+	HandoffFrom string `json:"handoffFrom,omitempty"`
 	// PullRequest is the pull request from the session's branch, as rad
 	// last found it on the forge that hosts the repository (GitHub); absent:
 	// none, or rad can't tell.

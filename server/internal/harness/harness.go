@@ -222,6 +222,10 @@ type Runtime interface {
 	// it only as it starts: the session stops the agent, and the next
 	// prompt resumes it in that mode.
 	SetMode(ctx context.Context, mode string) error
+	// SetModel changes the model and reasoning effort the next turn runs
+	// with. An empty model or effort is that agent's or model's default.
+	// ErrReopen says the agent takes them only as it starts.
+	SetModel(ctx context.Context, model, effort string) error
 	Close() error
 }
 
@@ -362,9 +366,10 @@ type Overlayer interface {
 
 var ErrUnsupported = errors.New("not supported by this harness")
 
-// ErrReopen is SetMode's answer for a mode the agent takes only when it
-// starts, such as Cursor's Run Everything, a flag of its command.
-var ErrReopen = errors.New("the agent takes this mode when it starts")
+// ErrReopen is SetMode's and SetModel's answer when the agent takes the
+// change only as it starts, such as Cursor's Run Everything, a flag of its
+// command. The session stops the agent, and the next prompt resumes it.
+var ErrReopen = errors.New("the agent takes this change when it starts")
 
 // Registry holds the configured harnesses and caches probe results.
 type Registry struct {

@@ -333,6 +333,16 @@ public final class SessionStore {
         let _: Empty = try await c.call("session.setMode", ["sessionId": sessionID, "mode": mode])
     }
 
+    /// Changes the agent, model and effort. An empty model or effort is that
+    /// agent's or model's default.
+    @discardableResult
+    public func setModel(harness: String, model: String, effort: String) async throws -> Session {
+        guard let c = connection else { throw RPCError.disconnected }
+        return try await c.call("session.setModel", [
+            "sessionId": sessionID, "harness": harness, "model": model, "effort": effort,
+        ])
+    }
+
     public func turnDiff(_ turnID: String) async throws -> Diff {
         guard let c = connection else { throw RPCError.disconnected }
         return try await c.call("git.turnDiff", ["turnId": turnID])

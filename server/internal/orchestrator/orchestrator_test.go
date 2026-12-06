@@ -1975,6 +1975,10 @@ func (r reopenRuntime) SetMode(ctx context.Context, mode string) error {
 	return r.Runtime.SetMode(ctx, mode)
 }
 
+func (reopenRuntime) SetModel(context.Context, string, string) error {
+	return harness.ErrReopen
+}
+
 // A mode the agent takes only as it starts stops it, and the next prompt
 // resumes the session in it; not during a turn, which stopping would end.
 func TestSetModeReopens(t *testing.T) {

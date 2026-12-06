@@ -225,6 +225,7 @@ class FixtureTests {
         assertEquals(listOf(BackgroundTask.Kind.COMMAND, BackgroundTask.Kind.AGENT), s.backgroundTasks.map { it.kind })
         assertEquals(listOf("Watch the release run", "Explore the protocol"), s.backgroundTasks.map { it.description })
         assertEquals(ForkedFrom("s0", 3), s.forkedFrom)
+        assertEquals("Claude Code", s.handoffFrom)
         assertEquals(
             PullRequest(
                 forge = "github", number = 42, title = "Fix the flaky tests", url = "https://github.com/acme/app/pull/42",
@@ -248,6 +249,7 @@ class FixtureTests {
         assertEquals(true, info.rename)
         assertEquals(true, info.unarchive)
         assertEquals(true, info.devices)
+        assertEquals(true, info.modelSwitch)
         assertEquals("dev1", info.deviceId)
     }
 

@@ -445,6 +445,27 @@ struct ConnectionTests {
         #expect(c.archivedSessions.isEmpty && c.activeSessions.map(\.id) == ["s"])
     }
 
+    @Test func switchesModel() async throws {
+        let server = try TestServer(index: [session("s")], modelSwitch: true)
+        let c = try await connect(to: server)
+        defer { c.stop(); server.stop() }
+        #expect(c.switchesModel)
+        let store = c.sessionStore("s")
+        let s = try await store.setModel(harness: "plain", model: "echo", effort: "low")
+        #expect(s.harness == "plain" && s.model == "echo" && s.effort == "low")
+        let call = try #require(server.calls.last { $0.method == "session.setModel" })
+        #expect(call.params == .object([
+            "sessionId": .string("s"), "harness": .string("plain"), "model": .string("echo"), "effort": .string("low"),
+        ]))
+    }
+
+    @Test func olderServerDoesntSwitchModel() async throws {
+        let server = try TestServer()
+        let c = try await connect(to: server)
+        defer { c.stop(); server.stop() }
+        #expect(c.info?.modelSwitch == nil && !c.switchesModel)
+    }
+
     @Test func olderServerDoesntUnarchive() async throws {
         let server = try TestServer()
         let c = try await connect(to: server)

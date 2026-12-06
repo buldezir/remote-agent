@@ -18,6 +18,7 @@
     "search": true,
     "rename": true,
     "unarchive": true,
-    "devices": true
+    "devices": true,
+    "modelSwitch": true
   }
 }

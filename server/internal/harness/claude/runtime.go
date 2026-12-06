@@ -41,6 +41,7 @@ type runtime struct {
 	log      *slog.Logger
 	images   harness.ImageStore
 	commands []model.Command
+	init     *initResponse // models' names, for reportModel
 
 	events   chan harness.Event
 	emitMu   sync.Mutex
@@ -224,6 +225,28 @@ func (r *runtime) Interrupt(ctx context.Context) error {
 	defer cancel()
 	_, err := r.conn.request(ctx, map[string]any{"subtype": "interrupt"})
 	return err
+}
+
+// SetModel asks the live process to change model and effort, then reports
+// what it applied. A CLI that has no such request, or refuses it, takes
+// them only as it starts, and so does a default: Claude has no request
+// that clears a model or effort set earlier.
+func (r *runtime) SetModel(ctx context.Context, model, effort string) error {
+	if model == "" || effort == "" {
+		return harness.ErrReopen
+	}
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	if _, err := r.conn.request(ctx, map[string]any{"subtype": "set_model", "model": model}); err != nil {
+		return harness.ErrReopen
+	}
+	if _, err := r.conn.request(ctx, map[string]any{"subtype": "apply_flag_settings", "settings": map[string]any{"effort": effort}}); err != nil {
+		return harness.ErrReopen
+	}
+	if !r.reportModel(ctx, r.init) {
+		r.emit(harness.ModelInfo{ID: model, Name: r.init.modelName(model), Effort: effort})
+	}
+	return nil
 }
 
 func (r *runtime) SetMode(ctx context.Context, mode string) error {

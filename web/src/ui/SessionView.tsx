@@ -25,7 +25,7 @@ import {
 import { lazy, Suspense, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { commandQuery, commandSuggestions } from "../protocol/commandSuggestions";
 import type { Draft, SlashCommand } from "../protocol/models";
-import { contextFraction, modelName, parseDate, type BackgroundTask, type HarnessInfo, type Session } from "../protocol/models";
+import { canSwitchModel, contextFraction, modelName, parseDate, type BackgroundTask, type HarnessInfo, type Session } from "../protocol/models";
 import { Attachments } from "../store/attachments";
 import { useObserved } from "../store/observable";
 import { completeMention, mentionQuery, mentionSuggestions } from "../store/sessionMentions";
@@ -33,6 +33,7 @@ import type { SessionStore } from "../store/sessionStore";
 import { runContaining, transcriptRows } from "../store/toolRuns";
 import { findMatches } from "../store/transcriptFind";
 import { CommitSheet } from "./CommitSheet";
+import { ModelSwitch } from "./ModelSwitch";
 import { ContextGauge, HarnessIcon } from "./components";
 import { useConnection } from "./context";
 import { DiffView } from "./DiffView";
@@ -76,6 +77,7 @@ export function SessionView({
   const focus = useFocusItem(connection.server.id, sessionID);
   const [error, setError] = useState<string>();
   const [showDiff, setShowDiff] = useState(false);
+  const [showModel, setShowModel] = useState(false);
   const [showCommit, setShowCommit] = useState(false);
   const [showTerminal, setShowTerminal] = useState(false);
   const [renaming, setRenaming] = useState(false);
@@ -435,21 +437,18 @@ export function SessionView({
           <div className="session-heading">
             <h1>{session?.title ?? "Session"}</h1>
             {session && (
-              <div className="session-subtitle">
-                <HarnessIcon id={session.harness} size={12} />
-                <span>{subtitle(session, harness)}</span>
-                {contextFraction(session.context) !== undefined && (
-                  <>
-                    <span>·</span>
-                    <ContextGauge fraction={contextFraction(session.context)!} />
-                  </>
-                )}
-              </div>
+              <SessionSubtitle
+                session={session}
+                harness={harness}
+                switchable={canSwitchModel(connection.info) && !session.archived}
+                onSwitch={() => setShowModel(true)}
+              />
             )}
           </div>
           {session?.pullRequest && <PullRequestButton pr={session.pullRequest} />}
           <Menu label={<Ellipsis />} title="Session" entries={menu} />
         </header>
+        {showModel && session && <ModelSwitch connection={connection} store={store} session={session} onClose={() => setShowModel(false)} />}
         {findOpen && (
           <FindBar
             field={findField}
@@ -700,6 +699,39 @@ function DockedTerminal({ placement, panel }: { placement: "below" | "right"; pa
       />
       {panel(below ? { height: shown } : { width: shown })}
     </>
+  );
+}
+
+/** The line under the title. When the server can change them, it opens the
+ *  agent, model and effort picker. */
+function SessionSubtitle({
+  session,
+  harness,
+  switchable,
+  onSwitch,
+}: {
+  session: Session;
+  harness: HarnessInfo | undefined;
+  switchable: boolean;
+  onSwitch: () => void;
+}) {
+  const line = (
+    <>
+      <HarnessIcon id={session.harness} size={12} />
+      <span>{subtitle(session, harness)}</span>
+      {contextFraction(session.context) !== undefined && (
+        <>
+          <span>·</span>
+          <ContextGauge fraction={contextFraction(session.context)!} />
+        </>
+      )}
+    </>
+  );
+  if (!switchable) return <div className="session-subtitle">{line}</div>;
+  return (
+    <button type="button" className="session-subtitle" title="Change the agent, model or effort" onClick={onSwitch}>
+      {line}
+    </button>
   );
 }
 

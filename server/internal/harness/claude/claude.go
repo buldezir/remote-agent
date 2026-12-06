@@ -207,7 +207,7 @@ func (h *Harness) Open(ctx context.Context, o harness.OpenOptions) (harness.Runt
 	r.emit(harness.NativeID{ID: nativeID})
 	var init initResponse
 	json.Unmarshal(raw, &init)
-	r.commands = init.Commands
+	r.commands, r.init = init.Commands, &init
 	r.reportModel(ictx, &init)
 	r.reportContext(ictx)
 	return r, nil
@@ -239,8 +239,9 @@ func (r *runtime) reportContext(ctx context.Context) {
 }
 
 // reportModel emits the model and effort the CLI applied after resolving
-// aliases, defaults and settings. CLIs without get_settings report nothing.
-func (r *runtime) reportModel(ctx context.Context, init *initResponse) {
+// aliases, defaults and settings. CLIs without get_settings report nothing,
+// and it says false.
+func (r *runtime) reportModel(ctx context.Context, init *initResponse) bool {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	raw, err := r.conn.request(ctx, map[string]any{"subtype": "get_settings"})
@@ -257,9 +258,10 @@ func (r *runtime) reportModel(ctx context.Context, init *initResponse) {
 		if r.log != nil {
 			r.log.Debug("claude: no applied model settings", "err", err)
 		}
-		return
+		return false
 	}
 	r.emit(harness.ModelInfo{ID: s.Applied.Model, Name: init.modelName(s.Applied.Model), Effort: s.Applied.Effort})
+	return true
 }
 
 // choices lists the models with their effort levels, and the levels of the default model.

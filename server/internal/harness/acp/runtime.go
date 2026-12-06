@@ -319,6 +319,33 @@ func valueParam(v string, keys ...string) string {
 	return ""
 }
 
+// SetModel sets the model and its effort on the live session. One with no
+// such option takes them only as it starts.
+func (r *runtime) SetModel(ctx context.Context, model, effort string) error {
+	if model == "" && effort == "" {
+		return harness.ErrReopen
+	}
+	if model != "" {
+		if err := r.setConfig(ctx, "model", model); err != nil {
+			return harness.ErrReopen
+		}
+	} else if r.reportedModel() != "" {
+		return harness.ErrReopen
+	}
+	if effort != "" {
+		if err := r.setConfig(ctx, "thought_level", effort); err != nil {
+			return harness.ErrReopen
+		}
+	}
+	return nil
+}
+
+func (r *runtime) reportedModel() string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.model.ID
+}
+
 // SetMode takes a mode as rad names it. One whose flags the agent didn't
 // start with, as Cursor's Yolo, needs it started again.
 func (r *runtime) SetMode(ctx context.Context, mode string) error {

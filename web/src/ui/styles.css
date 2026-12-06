@@ -1295,6 +1295,19 @@ button.form-row:hover:not(:disabled) { background: var(--surface0); }
   white-space: nowrap;
   overflow: hidden;
 }
+button.session-subtitle {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+  min-width: 0;
+}
+button.session-subtitle:hover {
+  color: var(--text);
+}
 .session-subtitle > span:nth-child(2) {
   overflow: hidden;
   text-overflow: ellipsis;

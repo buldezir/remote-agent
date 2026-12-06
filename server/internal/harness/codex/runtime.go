@@ -119,11 +119,17 @@ func (r *runtime) Prompt(ctx context.Context, in harness.Input) error {
 	r.inTurn, r.interrupting = true, false
 	pr := presets[r.mode]
 	planned := r.planned
+	model, effort := r.model, r.effort
 	r.mu.Unlock()
-	params := r.modeParams(pr, planned)
+	params := r.modeParams(pr, planned, model, effort)
 	params["threadId"], params["input"] = r.threadID, input
-	if r.effort != "" {
-		params["effort"] = r.effort
+	// The model and effort of this turn, so a change since the thread
+	// started applies without resuming it.
+	if model != "" {
+		params["model"] = model
+	}
+	if effort != "" {
+		params["effort"] = effort
 	}
 	var res struct {
 		Turn struct {
@@ -147,14 +153,14 @@ func (r *runtime) Prompt(ctx context.Context, in harness.Input) error {
 
 // modeParams are turn/start's parameters for a mode, after a turn in plan
 // mode or not.
-func (r *runtime) modeParams(pr preset, planned bool) map[string]any {
+func (r *runtime) modeParams(pr preset, planned bool, model, effort string) map[string]any {
 	params := map[string]any{"approvalPolicy": pr.approval, "sandboxPolicy": pr.policy, "approvalsReviewer": pr.reviewer}
 	if pr.plan || planned {
 		// Plan stays on until a turn turns it off, so the turn after a plan's
 		// says "default". Codex brings the mode's own instructions.
-		settings := map[string]any{"model": r.model}
-		if r.effort != "" {
-			settings["reasoning_effort"] = r.effort
+		settings := map[string]any{"model": model}
+		if effort != "" {
+			settings["reasoning_effort"] = effort
 		}
 		mode := "default"
 		if pr.plan {
@@ -254,6 +260,21 @@ func (r *runtime) Interrupt(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	return r.conn.Call(ctx, "turn/interrupt", map[string]any{"threadId": r.threadID, "turnId": turnID}, nil)
+}
+
+// SetModel sends the model and effort with the next turn/start. A default
+// can't go that way: leaving them out keeps the thread's, and Plan's
+// collaborationMode needs a model's name. Codex resolves those as the
+// thread resumes.
+func (r *runtime) SetModel(_ context.Context, model, effort string) error {
+	if model == "" || effort == "" {
+		return harness.ErrReopen
+	}
+	r.mu.Lock()
+	r.model, r.effort = model, effort
+	r.mu.Unlock()
+	r.emit(harness.ModelInfo{ID: model, Effort: effort})
+	return nil
 }
 
 func (r *runtime) SetMode(ctx context.Context, mode string) error {

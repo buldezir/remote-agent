@@ -65,7 +65,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
 import java.io.File
 
-private const val CUSTOM = "__custom"
+internal const val CUSTOM = "__custom"
 
 /** Work in: a new worktree; "" is the project folder, and any other value an existing worktree's path. */
 internal const val NEW_WORKTREE = "__new"

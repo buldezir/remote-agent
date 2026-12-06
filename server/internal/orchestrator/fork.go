@@ -354,8 +354,12 @@ func copyTranscript(id string, items []*model.Item, turns []*model.Turn, n int, 
 }
 
 // pendingFork reports whether the session is a fork whose agent hasn't taken
-// a prompt yet, so it has yet to get the conversation it continues.
-func (a *actor) pendingFork() bool { return a.sess.ForkedFrom != nil && a.sess.NativeID == "" }
+// a prompt yet, so it has yet to get the conversation it continues. A fork
+// that switched agents gets the switch's handoff instead (HandoffFrom), and
+// its native id then is the new agent's.
+func (a *actor) pendingFork() bool {
+	return a.sess.ForkedFrom != nil && a.sess.NativeID == "" && a.sess.HandoffFrom == ""
+}
 
 // forkOptions has the agent copy the conversation of the session this one
 // forks, when it can: it is the same agent, which marked where the turn
@@ -425,8 +429,16 @@ func (a *actor) handoff(ctx context.Context, except string) string {
 		budget -= len(entries[start])
 	}
 	var b strings.Builder
-	b.WriteString("[Note from the user's tooling: this session is a fork of an earlier conversation, after its turn ")
-	fmt.Fprintf(&b, "%d, which you didn't take part in. Here it is as a transcript, so that you can carry on from it. ", a.sess.ForkedFrom.Turn)
+	b.WriteString("[Note from the user's tooling: ")
+	if a.sess.HandoffFrom != "" {
+		fmt.Fprintf(&b, "this session switched from %s to %s, which you didn't take part in. Here it is as a transcript, so that you can carry on from it. ", a.sess.HandoffFrom, a.o.agentName(a.sess.Harness))
+	} else {
+		turn := 0
+		if a.sess.ForkedFrom != nil {
+			turn = a.sess.ForkedFrom.Turn
+		}
+		fmt.Fprintf(&b, "this session is a fork of an earlier conversation, after its turn %d, which you didn't take part in. Here it is as a transcript, so that you can carry on from it. ", turn)
+	}
 	b.WriteString("Re-read files before editing them. The user's new request follows the transcript.]\n\n<transcript>\n")
 	for _, e := range head {
 		b.WriteString(e + "\n\n")

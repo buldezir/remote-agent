@@ -130,6 +130,7 @@ struct FixtureTests {
         #expect(s.result?.draft?.images?.map(\.mimeType) == ["image/jpeg"])
         #expect(s.result?.forkedFrom?.sessionId == "s0")
         #expect(s.result?.forkedFrom?.turn == 3)
+        #expect(s.result?.handoffFrom == "Claude Code")
         #expect(s.result?.customTitle == true)
         let pr = s.result?.pullRequest
         #expect(pr?.forge == "github" && pr?.number == 42 && pr?.title == "Fix the flaky tests")
@@ -151,6 +152,7 @@ struct FixtureTests {
         #expect(info.result?.rename == true)
         #expect(info.result?.unarchive == true)
         #expect(info.result?.devices == true)
+        #expect(info.result?.modelSwitch == true)
         #expect(info.result?.deviceId == "dev1")
     }
 

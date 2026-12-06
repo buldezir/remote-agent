@@ -434,6 +434,46 @@ func (r *runtime) settleIfIdle(ctx context.Context, turn int) {
 	}
 }
 
+// SetModel switches the live session. set_model resets thinking, so the
+// effort goes after it, and what pi applied is read back. An empty model is
+// Pi's own default, which the next start takes by leaving --model off.
+func (r *runtime) SetModel(ctx context.Context, model, effort string) error {
+	if model == "" {
+		return harness.ErrReopen
+	}
+	provider, id, ok := strings.Cut(model, "/")
+	if !ok || provider == "" || id == "" {
+		return fmt.Errorf("pi model %q is not provider/id", model)
+	}
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	if err := r.c.call(ctx, "set_model", map[string]any{"provider": provider, "modelId": id}, nil); err != nil {
+		return err
+	}
+	if effort != "" {
+		if err := r.c.call(ctx, "set_thinking_level", map[string]any{"level": effort}, nil); err != nil {
+			return err
+		}
+	}
+	var st state
+	if err := r.c.call(ctx, "get_state", nil, &st); err != nil {
+		st = state{ThinkingLevel: effort}
+	}
+	r.loopMu.Lock()
+	r.modelID = model
+	if st.Model != nil && st.Model.ID != "" {
+		r.modelID = st.Model.key()
+	}
+	r.effort = st.ThinkingLevel
+	if st.Model != nil && !st.Model.Reasoning {
+		r.effort = "" // pi says "off" for models that can't think
+	}
+	info := harness.ModelInfo{ID: r.modelID, Effort: r.effort}
+	r.loopMu.Unlock()
+	r.emit(info)
+	return nil
+}
+
 func (r *runtime) SetMode(ctx context.Context, mode string) error {
 	if mode == "full" {
 		return nil

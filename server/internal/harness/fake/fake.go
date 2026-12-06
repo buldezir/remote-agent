@@ -640,6 +640,20 @@ func (r *runtime) Respond(_ context.Context, id string, resp harness.Response) e
 	return nil
 }
 
+func (r *runtime) SetModel(_ context.Context, model, effort string) error {
+	if model == "" {
+		model = "echo"
+	}
+	if effort == "" {
+		effort = "medium"
+	}
+	r.mu.Lock()
+	r.opts.Model, r.opts.Effort = model, effort
+	r.mu.Unlock()
+	r.emit(harness.ModelInfo{ID: model, Effort: effort})
+	return nil
+}
+
 func (r *runtime) SetMode(_ context.Context, mode string) error {
 	r.mu.Lock()
 	r.mode = mode

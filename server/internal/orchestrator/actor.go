@@ -48,8 +48,16 @@ type actor struct {
 	rtGen           int
 	runtimeNativeID string
 	runtimePrompted bool
-	rtHandoff       bool // the runtime is a fork's fresh conversation, which the first prompt brings the transcript to
-	archiving       bool
+	rtHandoff       bool // the runtime is a fresh conversation, which the first prompt brings the transcript to
+	// The session's model changed while the agent couldn't take it: during
+	// a turn, which goes on with the model it started with. The next turn
+	// gives it to the agent (modelPending), or starts the agent again with
+	// it (reopenModel) once that stops no background work.
+	modelPending bool
+	reopenModel  bool
+	starting     bool       // startTurn waits for the agent to take the model, without a.mu
+	modelMu      sync.Mutex // one setModel at a time
+	archiving    bool
 
 	turn      *model.Turn
 	lastTurnN int
@@ -269,6 +277,19 @@ func (a *actor) logAttrs(extra ...any) []any {
 }
 
 func (a *actor) startTurn(ctx context.Context, q queuedPrompt) error {
+	if a.rt != nil && (a.modelPending || a.reopenModel) {
+		a.starting = true
+		a.applyModelLocked(ctx)
+		a.starting = false
+		if a.deleted || a.archiving || a.sess.Archived {
+			// Archived or deleted while the agent took the model: the
+			// prompt goes as the queue does.
+			q.item.Status = model.ItemCancelled
+			a.write(ctx, func(w *store.W) error { return a.putItem(w, q.item) })
+			a.failQueue(ctx)
+			return errorf(CodeConflict, "session is archived")
+		}
+	}
 	if a.rt == nil {
 		if err := a.open(ctx); err != nil {
 			if harness.IsAuthError(err.Error()) {
@@ -319,11 +340,12 @@ func (a *actor) startTurn(ctx context.Context, q queuedPrompt) error {
 	// The notes wait out a /compact for the next prompt: Codex compacts
 	// without the prompt's text, and Claude and Pi take it as instructions
 	// for the summary.
+	handed := false
 	if _, compact := in.Command(harness.Compact.Name); !compact {
 		var notes []string
-		if a.rtHandoff {
+		handed = a.rtHandoff
+		if handed {
 			notes = append(notes, a.handoff(ctx, q.item.ID))
-			a.rtHandoff = false
 		}
 		if a.note != "" {
 			notes = append(notes, a.note)
@@ -341,6 +363,13 @@ func (a *actor) startTurn(ctx context.Context, q queuedPrompt) error {
 	if err := a.rt.Prompt(ctx, in); err != nil {
 		a.endTurn(ctx, harness.TurnEnded{Status: model.TurnFailed, Error: err.Error()})
 		return err
+	}
+	if handed {
+		a.rtHandoff = false
+		if a.sess.HandoffFrom != "" {
+			a.sess.HandoffFrom = ""
+			a.write(ctx, a.putSession)
+		}
 	}
 	a.runtimePrompted = true
 	a.persistNativeID(ctx)
@@ -450,7 +479,7 @@ func (a *actor) attachRuntime(rt harness.Runtime, opts harness.OpenOptions) {
 	a.rt = rt
 	a.runtimeNativeID = rt.NativeID()
 	a.runtimePrompted = false
-	a.rtHandoff = a.pendingFork() && !opts.Fork
+	a.rtHandoff = (a.pendingFork() && !opts.Fork) || a.sess.HandoffFrom != ""
 	a.keyToID = map[string]string{}
 	go a.loop(a.rtGen, rt)
 }
@@ -897,6 +926,7 @@ func (a *actor) failQueue(ctx context.Context) {
 func (a *actor) onExit(ctx context.Context, err error) {
 	a.rt = nil
 	a.rtGen++
+	a.modelPending, a.reopenModel = false, false // the next start takes the session's
 	// An idle agent stopped after idle_timeout, or one that quit between
 	// turns, is no news: the session keeps its updatedAt, by which the
 	// clients order it and show its age.
@@ -961,6 +991,40 @@ func (a *actor) detachLocked(reason string) harness.Runtime {
 		a.o.log.Info("runtime stopped", "session", a.sess.ID, "reason", reason)
 	}
 	return rt
+}
+
+// releaseLocked drops the runtime without ending a turn or the queue, so
+// the next prompt can start the agent again. The caller Closes it without
+// holding a.mu, and makes sure no background work goes with it, which
+// would be left running in the session. detachLocked can't: its exit
+// cancels the queue.
+func (a *actor) releaseLocked(reason string) harness.Runtime {
+	rt := a.rt
+	if rt == nil {
+		return nil
+	}
+	a.rt = nil
+	a.rtGen++
+	a.modelPending, a.reopenModel = false, false // the next start takes the session's
+	if reason != "" {
+		a.o.log.Info("runtime stopped", "session", a.sess.ID, "reason", reason)
+	}
+	return rt
+}
+
+// recycleLocked stops the runtime and waits for it to close, keeping the
+// queue. holds makes a prompt that arrives meanwhile wait its turn. The
+// caller holds a.mu.
+func (a *actor) recycleLocked(reason string) {
+	stale := a.releaseLocked(reason)
+	if stale == nil {
+		return
+	}
+	a.holds++
+	a.mu.Unlock()
+	stale.Close()
+	a.mu.Lock()
+	a.holds--
 }
 
 func (a *actor) reapIfIdle(timeout time.Duration) {
@@ -1093,6 +1157,249 @@ func (a *actor) cancelQueued(ctx context.Context, itemID string) error {
 	a.o.log.Info("queued prompt cancelled", "session", a.sess.ID, "waited", time.Since(q.queuedAt).Round(time.Millisecond), "device", clientOf(ctx))
 	q.item.Status = model.ItemCancelled
 	return a.write(ctx, func(w *store.W) error { return a.putItem(w, q.item) })
+}
+
+// setModel changes the session's agent, model and effort. An empty harness
+// keeps the current one; an empty model or effort is that agent's default.
+// The agent takes a new model at once when it is idle; during a turn, which
+// finishes on the model it started with, the next turn starts on it.
+func (a *actor) setModel(ctx context.Context, harnessID, modelID, effort string) (*model.Session, error) {
+	a.modelMu.Lock()
+	defer a.modelMu.Unlock()
+	a.mu.Lock()
+	err := a.changeBlocked()
+	current := a.sess.Harness
+	a.mu.Unlock()
+	if err != nil {
+		return nil, err
+	}
+	if harnessID == "" {
+		harnessID = current
+	}
+	h, ok := a.o.reg.Get(harnessID)
+	if !ok {
+		return nil, errorf(CodeInvalid, "unknown harness %q", harnessID)
+	}
+	// Info may probe the agent, which takes seconds: not with a.mu, which
+	// the running turn's events need.
+	info := a.o.reg.Info(ctx, h, false)
+	if !info.Installed {
+		return nil, errorf(CodeUnavailable, "%s is not installed on this machine", info.Name)
+	}
+
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if err := a.changeBlocked(); err != nil {
+		return nil, err
+	}
+	switch {
+	case harnessID == a.sess.Harness && modelID == a.sess.Model && effort == a.sess.Effort:
+		cp := *a.sess
+		return &cp, nil
+	case harnessID != a.sess.Harness:
+		stale, sess, err := a.switchHarnessLocked(ctx, info, modelID, effort)
+		if stale != nil {
+			a.mu.Unlock()
+			stale.Close()
+			a.mu.Lock()
+		}
+		return sess, err
+	case a.rt == nil:
+		return a.recordModelLocked(ctx, modelID, effort) // the agent takes it as it starts
+	case a.turn != nil || a.starting || a.holds > 0:
+		a.modelPending, a.reopenModel = true, false
+		return a.recordModelLocked(ctx, modelID, effort)
+	}
+
+	// The agent is idle: it takes the model now, without a.mu, which its
+	// events need. Prompts sent meanwhile wait in the queue.
+	rt, gen := a.rt, a.rtGen
+	info0 := a.sess.ModelInfo
+	a.sess.ModelInfo = nil // what the agent reports from here is the new model's
+	a.holds++
+	a.mu.Unlock()
+	err = rt.SetModel(ctx, modelID, effort)
+	a.mu.Lock()
+	a.holds--
+	defer a.startNext(context.WithoutCancel(ctx))
+	if blocked := a.changeBlocked(); blocked != nil {
+		return nil, blocked
+	}
+	if a.rt != rt || a.rtGen != gen {
+		err = nil // it stopped meanwhile: the next start takes the model
+	}
+	switch {
+	case errors.Is(err, harness.ErrReopen):
+		if len(a.sess.BackgroundTasks) > 0 || len(a.approvals) > 0 {
+			a.sess.ModelInfo = info0
+			return nil, errorf(CodeConflict, "the agent takes this model when it starts again, which would stop its background work: change it once that ends")
+		}
+		if len(a.queue) > 0 {
+			a.reopenModel = true // the queued prompt starts it again
+		} else if stale := a.detachLocked("model"); stale != nil {
+			a.mu.Unlock()
+			stale.Close()
+			a.mu.Lock()
+		}
+	case err != nil:
+		a.sess.ModelInfo = info0
+		return nil, err
+	}
+	return a.recordModelLocked(ctx, modelID, effort)
+}
+
+// changeBlocked says why the session's agent or model can't change. The
+// caller holds a.mu.
+func (a *actor) changeBlocked() error {
+	if a.deleted {
+		return errorf(CodeNotFound, "session %s not found", a.sess.ID)
+	}
+	if a.sess.Archived || a.archiving {
+		return errorf(CodeConflict, "session is archived")
+	}
+	return nil
+}
+
+// recordModelLocked writes the session's new model and effort. What the
+// agent reported for another stays out of sight until it reports again.
+func (a *actor) recordModelLocked(ctx context.Context, modelID, effort string) (*model.Session, error) {
+	a.sess.Model, a.sess.Effort = modelID, effort
+	if mi := a.sess.ModelInfo; mi != nil && (mi.ID != modelID || mi.Effort != effort) {
+		a.sess.ModelInfo = nil
+	}
+	if err := a.write(ctx, a.putSession); err != nil {
+		return nil, err
+	}
+	cp := *a.sess
+	return &cp, nil
+}
+
+// applyModelLocked gives the running agent the model the session changed
+// to during a turn, before the next one starts. It releases a.mu while the
+// agent answers; holds keeps prompts that arrive meanwhile in the queue, and
+// the caller checks the session again.
+func (a *actor) applyModelLocked(ctx context.Context) {
+	if a.modelPending && !a.reopenModel {
+		a.modelPending = false
+		rt, gen := a.rt, a.rtGen
+		modelID, effort := a.sess.Model, a.sess.Effort
+		a.holds++
+		a.mu.Unlock()
+		err := rt.SetModel(ctx, modelID, effort)
+		a.mu.Lock()
+		a.holds--
+		if a.rt != rt || a.rtGen != gen {
+			return // it stopped meanwhile: the next start takes the model
+		}
+		switch {
+		case errors.Is(err, harness.ErrReopen):
+			a.reopenModel = true
+		case err != nil:
+			a.o.log.Warn("model change failed", "session", a.sess.ID, "err", err)
+			n := a.newItem(model.ItemNotice, model.ItemCompleted)
+			n.Text = "Could not change the model: " + err.Error()
+			a.write(ctx, func(w *store.W) error { return a.putItem(w, n) })
+			return
+		default:
+			return
+		}
+	}
+	a.modelPending = false
+	if !a.reopenModel {
+		return
+	}
+	if len(a.sess.BackgroundTasks) > 0 || len(a.approvals) > 0 {
+		// Starting the agent again would stop its background work. It keeps
+		// the model it has until a turn starts without any.
+		a.o.log.Info("model change waits for background work", "session", a.sess.ID)
+		return
+	}
+	a.reopenModel = false
+	a.recycleLocked("model")
+}
+
+// switchHarnessLocked gives the session to another agent. The caller holds
+// a.mu and Closes the returned runtime without it.
+func (a *actor) switchHarnessLocked(ctx context.Context, info model.HarnessInfo, modelID, effort string) (harness.Runtime, *model.Session, error) {
+	if a.turn != nil || a.starting || a.busyLocked() {
+		return nil, nil, errorf(CodeConflict, "the agent is working: wait for it to finish, or stop it, then switch")
+	}
+	turns, err := a.o.st.Turns(ctx, a.sess.ID)
+	if err != nil {
+		return nil, nil, err
+	}
+	from := a.o.agentName(a.sess.Harness)
+	to := info.Name
+	if to == "" {
+		to = a.o.agentName(info.ID)
+	}
+	// The new agent starts in the session's folder. A folder of the old
+	// agent's own, such as Claude's worktree, stays with it.
+	moved := a.sess.Workspace.AgentPath
+	if moved != "" {
+		a.sess.Workspace.AgentPath = ""
+		a.refreshBranch(ctx)
+	}
+	a.sess.Harness, a.sess.Model, a.sess.Effort = info.ID, modelID, effort
+	a.sess.Mode = modeFor(info, a.sess.Mode)
+	a.sess.NativeID = ""
+	a.sess.ModelInfo = nil
+	a.modelPending, a.reopenModel = false, false
+	// The turns' fork points are in the old agent's conversation, which the
+	// new one can't copy.
+	var cleared []*model.Turn
+	for _, t := range turns {
+		if t.ForkPoint != "" {
+			c := *t
+			c.ForkPoint = ""
+			cleared = append(cleared, &c)
+		}
+	}
+	var notice *model.Item
+	if a.lastTurnN > 0 {
+		a.sess.HandoffFrom = from
+		notice = a.newItem(model.ItemNotice, model.ItemCompleted)
+		notice.Text = fmt.Sprintf("Switched from %s to %s. The new agent gets the conversation so far with the next prompt.", from, to)
+		if moved != "" {
+			notice.Text += fmt.Sprintf(" It works in the session's folder, not in %s, where %s worked.", moved, from)
+		}
+	} else {
+		a.sess.HandoffFrom = ""
+	}
+	if err := a.write(ctx, func(w *store.W) error {
+		for _, t := range cleared {
+			if err := w.PutTurn(t); err != nil {
+				return err
+			}
+		}
+		if notice != nil {
+			if err := a.putItem(w, notice); err != nil {
+				return err
+			}
+		}
+		return a.putSession(w)
+	}); err != nil {
+		return nil, nil, err
+	}
+	stale := a.detachLocked("agent " + info.ID)
+	cp := *a.sess
+	return stale, &cp, nil
+}
+
+// busyLocked reports work a harness change must not interrupt: a queued
+// prompt, an open approval, a background task, or a commit holding the
+// session. A running turn is separate, so a model change can wait it out.
+func (a *actor) busyLocked() bool {
+	return a.holds > 0 || len(a.queue) > 0 || len(a.approvals) > 0 || len(a.sess.BackgroundTasks) > 0
+}
+
+// modeFor keeps current when the harness offers it, and otherwise uses the
+// harness's default.
+func modeFor(info model.HarnessInfo, current string) string {
+	if slices.ContainsFunc(info.Modes, func(m model.Choice) bool { return m.ID == current }) {
+		return current
+	}
+	return info.DefaultMode
 }
 
 func (a *actor) setMode(ctx context.Context, mode string) error {

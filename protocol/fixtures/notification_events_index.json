@@ -77,6 +77,7 @@
             "sessionId": "s0",
             "turn": 3
           },
+          "handoffFrom": "Claude Code",
           "pullRequest": {
             "forge": "github",
             "number": 42,

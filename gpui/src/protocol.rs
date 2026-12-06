@@ -729,6 +729,19 @@ pub struct ServerInfo {
     /// `device.pairingLink`, `device.list` and `device.revoke`.
     #[serde(default)]
     pub devices: bool,
+    /// `session.setModel` changes a session's agent, model and effort.
+    #[serde(default)]
+    pub model_switch: bool,
+}
+
+/// `session.setModel`: an empty model or effort is that agent's or model's default.
+pub fn set_model_params(session_id: &str, harness: &str, model: &str, effort: &str) -> Value {
+    serde_json::json!({
+        "sessionId": session_id,
+        "harness": harness,
+        "model": model,
+        "effort": effort,
+    })
 }
 
 /// A paired client (`device.list`).
@@ -1226,7 +1239,11 @@ mod tests {
         let info: ServerInfo = result("response_server_info.json");
         assert_eq!(info.version, "0.4.0");
         assert_eq!(info.roots, vec!["/Users/me/projects"]);
-        assert!(info.drafts && info.rename && info.unarchive && info.terminals && info.devices);
+        assert!(info.drafts && info.rename && info.unarchive && info.terminals && info.devices && info.model_switch);
+        assert_eq!(
+            set_model_params("s", "plain", "echo", "low"),
+            serde_json::json!({"sessionId": "s", "harness": "plain", "model": "echo", "effort": "low"})
+        );
     }
 
     #[test]

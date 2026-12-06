@@ -367,6 +367,12 @@ export class SessionStore extends Observable {
     await this.c.call("session.setMode", { sessionId: this.sessionID, mode });
   }
 
+  /** Changes the agent, model and effort. An empty model or effort is that
+   *  agent's or model's default. */
+  async setModel(harness: string, model: string, effort: string) {
+    await this.c.call("session.setModel", { sessionId: this.sessionID, harness, model, effort });
+  }
+
   turnDiff(turnId: string): Promise<Diff> {
     return this.c.call("git.turnDiff", { turnId });
   }

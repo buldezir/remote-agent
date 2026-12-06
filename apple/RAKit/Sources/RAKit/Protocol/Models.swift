@@ -56,6 +56,10 @@ public struct Session: Codable, Hashable, Identifiable, Sendable {
     public var backgroundTasks: [BackgroundTask]?
     /// The session this one is a fork of (`ServerConnection.fork`). Absent: none.
     public var forkedFrom: ForkedFrom?
+    /// The agent the session switched away from (`SessionStore.setModel`),
+    /// until the next prompt carries the conversation to the new one; the
+    /// transcript's notice says so. Absent: none.
+    public var handoffFrom: String?
     /// The pull request from the session's branch, as rad last found it on
     /// the forge. Absent: none, or rad can't tell.
     public var pullRequest: PullRequest?
@@ -655,6 +659,9 @@ public struct ServerInfo: Codable, Hashable, Sendable {
     /// revokes its devices (`device.pairingLink`, `device.list`,
     /// `device.revoke`).
     public var devices: Bool?
+    /// The server changes a session's agent, model and effort
+    /// (`session.setModel`). An older one answers `method_not_found`.
+    public var modelSwitch: Bool?
 }
 
 /// A paired client, as `device.list` shows it.

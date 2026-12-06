@@ -80,6 +80,9 @@ export interface Session {
   backgroundTasks?: BackgroundTask[];
   /** The session this one is a fork of (`session.fork`). */
   forkedFrom?: ForkedFrom;
+  /** The agent the session switched away from (`session.setModel`), until
+   *  the next prompt carries the conversation to the new one. */
+  handoffFrom?: string;
   /** The pull request from the session's branch, as rad last found it.
    *  Absent: none, or rad can't tell. */
   pullRequest?: PullRequest;
@@ -625,6 +628,14 @@ export interface ServerInfo {
   /** The server makes pairing links for other devices and lists and revokes
    *  its devices (`device.pairingLink`, `device.list`, `device.revoke`). */
   devices?: boolean;
+  /** The server changes a session's agent, model and effort (`session.setModel`).
+   *  An older one answers `method_not_found`. */
+  modelSwitch?: boolean;
+}
+
+/** The session's subtitle opens the agent, model and effort picker. */
+export function canSwitchModel(info: { modelSwitch?: boolean } | undefined): boolean {
+  return info?.modelSwitch === true;
 }
 
 /** A device paired with the server, from `device.list`. */

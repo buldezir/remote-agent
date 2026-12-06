@@ -124,6 +124,8 @@ data class Session(
     val backgroundTasks: List<BackgroundTask> = emptyList(),
     /** The session this one is a fork of (`ServerConnection.fork`); null: none. */
     val forkedFrom: ForkedFrom? = null,
+    /** The agent the session switched away from (`session.setModel`), until the next prompt carries the conversation to the new one; null: none. */
+    val handoffFrom: String? = null,
     /** The pull request from the session's branch, as rad last found it; null: none, or rad can't tell. */
     val pullRequest: PullRequest? = null,
     val createdAt: Instant,
@@ -703,6 +705,11 @@ data class ServerInfo(
      * `expiresAt`.
      */
     val devices: Boolean? = null,
+    /**
+     * The server changes a session's agent, model and effort (`session.setModel`).
+     * An older one answers `method_not_found`.
+     */
+    val modelSwitch: Boolean? = null,
 )
 
 /** A paired client, as `device.list` shows it. */

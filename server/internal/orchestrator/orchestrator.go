@@ -652,6 +652,17 @@ func (o *Orchestrator) SetMode(ctx context.Context, sessionID, mode string) erro
 	return a.setMode(ctx, mode)
 }
 
+// SetModel changes what a session runs: its agent, model and effort. An
+// empty harness keeps the current agent; an empty model or effort is that
+// agent's default.
+func (o *Orchestrator) SetModel(ctx context.Context, sessionID, harnessID, model, effort string) (*model.Session, error) {
+	a, err := o.actor(ctx, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	return a.setModel(ctx, harnessID, model, effort)
+}
+
 // Rename gives the session the user's title, which rad's naming then leaves
 // alone; "" gives it back to rad's naming.
 func (o *Orchestrator) Rename(ctx context.Context, sessionID, title string) (*model.Session, error) {

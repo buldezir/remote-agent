@@ -35,7 +35,7 @@ func fixtures() map[string]any {
 			{ID: "b1", Kind: model.BackgroundCommand, Description: "Watch the release run"},
 			{ID: "a1", Kind: model.BackgroundAgent, Description: "Explore the protocol"},
 		},
-		ForkedFrom: &model.ForkedFrom{SessionID: "s0", Turn: 3},
+		ForkedFrom: &model.ForkedFrom{SessionID: "s0", Turn: 3}, HandoffFrom: "Claude Code",
 		PullRequest: &model.PullRequest{Forge: "github", Number: 42, Title: "Fix the flaky tests", URL: "https://github.com/acme/app/pull/42",
 			State: model.PullRequestOpen, Head: "ra/fix-tests", Base: "main", Checks: model.ChecksFailing, Review: model.ReviewChangesRequested},
 	}
@@ -144,7 +144,7 @@ func fixtures() map[string]any {
 		"response_session.json": response{ID: json.RawMessage("6"), Result: sess},
 		"response_server_info.json": response{ID: json.RawMessage("1"), Result: serverInfoResult{
 			serverInfo: serverInfo{ServerID: "srv1", Name: "studio", ProtocolVersion: model.ProtocolVersion, Version: "0.4.0"},
-			Roots:      []string{"/Users/me/projects"}, DeviceID: "dev1", Terminal: true, Terminals: true, Drafts: true, Forks: true, ForkInWorktree: true, Commit: true, Search: true, Rename: true, Unarchive: true, Devices: true}},
+			Roots:      []string{"/Users/me/projects"}, DeviceID: "dev1", Terminal: true, Terminals: true, Drafts: true, Forks: true, ForkInWorktree: true, Commit: true, Search: true, Rename: true, Unarchive: true, Devices: true, ModelSwitch: true}},
 		"response_server_settings.json": response{ID: json.RawMessage("8"), Result: model.ServerSettings{
 			SystemAgent:  &model.AgentSpec{Harness: "claude", Model: "haiku", Effort: "low"},
 			DefaultAgent: &model.AgentSpec{Harness: "codex", Model: "gpt-5.5", Effort: "high"}, TerminalTimeoutDays: 3}},

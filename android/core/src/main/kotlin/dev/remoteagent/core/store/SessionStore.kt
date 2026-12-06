@@ -386,6 +386,14 @@ class SessionStore(val sessionID: String, private val host: SessionHost?) {
         c.callRaw("session.setMode", params("sessionId" to sessionID, "mode" to mode))
     }
 
+    /** Changes the agent, model and effort. An empty model or effort is that agent's or model's default. */
+    suspend fun setModel(harness: String, model: String, effort: String) {
+        c.callRaw(
+            "session.setModel",
+            params("sessionId" to sessionID, "harness" to harness, "model" to model, "effort" to effort),
+        )
+    }
+
     suspend fun turnDiff(turnId: String): Diff =
         WireCoding.json.decodeFromJsonElement(c.callRaw("git.turnDiff", params("turnId" to turnId)))
 

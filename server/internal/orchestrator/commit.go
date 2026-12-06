@@ -115,7 +115,7 @@ func (a *actor) commitBlocked() error {
 		return errorf(CodeNotFound, "session %s not found", a.sess.ID)
 	case a.sess.Archived || a.archiving:
 		return errorf(CodeConflict, "the session is archived")
-	case a.turn != nil:
+	case a.turn != nil || a.starting:
 		return errorf(CodeConflict, "the agent is working: commit once its turn ends")
 	}
 	if fi, err := os.Stat(a.dir()); err != nil || !fi.IsDir() {

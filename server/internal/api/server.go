@@ -156,6 +156,8 @@ type serverInfoResult struct {
 	Unarchive      bool `json:"unarchive,omitempty"` // session.unarchive
 	// Devices: device.pairingLink, device.list and device.revoke.
 	Devices bool `json:"devices,omitempty"`
+	// ModelSwitch: session.setModel changes a session's agent, model and effort.
+	ModelSwitch bool `json:"modelSwitch,omitempty"`
 }
 
 func (s *Server) info() serverInfo {

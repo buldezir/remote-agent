@@ -9,6 +9,7 @@ import {
   aspectRatio,
   availableBranches,
   contextFraction,
+  canSwitchModel,
   effortsForModel,
   imageIdLinkedBy,
   installable,
@@ -58,6 +59,7 @@ describe("fixtures", () => {
     expect(session.workspace.kind).toBe("worktree");
     expect(session.workspace.agentPath).toBe("/w/s1/.claude/worktrees/fix");
     expect(session.forkedFrom).toEqual({ sessionId: "s0", turn: 3 });
+    expect(session.handoffFrom).toBe("Claude Code");
     expect(session.customTitle).toBe(true);
     expect(events[1].turn?.usage?.costUsd).toBe(0.0123);
     const items = events.flatMap((e) => (e.item ? [e.item] : []));
@@ -201,6 +203,10 @@ describe("fixtures", () => {
     expect(info.rename).toBe(true);
     expect(info.unarchive).toBe(true);
     expect(info.devices).toBe(true);
+    expect(info.modelSwitch).toBe(true);
+    expect(canSwitchModel(info)).toBe(true);
+    expect(canSwitchModel(undefined)).toBe(false);
+    expect(canSwitchModel({})).toBe(false);
     expect(info.deviceId).toBe("dev1");
   });
 

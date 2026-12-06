@@ -416,6 +416,24 @@ class SessionStoreTests {
         assertTrue(s.removed.value)
         assertTrue(s.transcript.value.isEmpty())
     }
+
+    @Test
+    fun setModel() = runTest {
+        val h = Host(this)
+        val s = SessionStore("s", h)
+        s.setModel("plain", "echo", "low")
+        val call = h.calls.last()
+        assertEquals("session.setModel", call.first)
+        val params = call.second.jsonObject
+        assertEquals("s", params["sessionId"]?.jsonPrimitive?.content)
+        assertEquals("plain", params["harness"]?.jsonPrimitive?.content)
+        assertEquals("echo", params["model"]?.jsonPrimitive?.content)
+        assertEquals("low", params["effort"]?.jsonPrimitive?.content)
+        s.setModel("fake", "", "")
+        val again = h.calls.last().second.jsonObject
+        assertEquals("", again["model"]?.jsonPrimitive?.content)
+        assertEquals("", again["effort"]?.jsonPrimitive?.content)
+    }
 }
 
 /** As PairingTests in StoreTests.swift and web/src/protocol/pairing.test.ts. */

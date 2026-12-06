@@ -328,6 +328,15 @@ describe("SessionStore", () => {
     };
     await expect(s.cancelQueued("u")).rejects.toThrow("no such item");
   });
+
+  it("sends session.setModel", async () => {
+    const h = host();
+    const s = new SessionStore("s", h);
+    await s.setModel("plain", "echo", "low");
+    expect(h.calls.at(-1)).toEqual(["session.setModel", { sessionId: "s", harness: "plain", model: "echo", effort: "low" }]);
+    await s.setModel("fake", "", "");
+    expect(h.calls.at(-1)).toEqual(["session.setModel", { sessionId: "s", harness: "fake", model: "", effort: "" }]);
+  });
 });
 
 it("falls back on old servers but preserves real discovery errors", async () => {

@@ -84,6 +84,13 @@ type setModeParams struct {
 	Mode      string `json:"mode"`
 }
 
+type setModelParams struct {
+	SessionID string `json:"sessionId"`
+	Harness   string `json:"harness,omitempty"`
+	Model     string `json:"model,omitempty"`
+	Effort    string `json:"effort,omitempty"`
+}
+
 type renameParams struct {
 	SessionID string `json:"sessionId"`
 	Title     string `json:"title"` // "": rad names it
@@ -135,7 +142,7 @@ func (c *conn) dispatch(method string, raw json.RawMessage) (any, error) {
 	switch method {
 	case "server.info":
 		return serverInfoResult{serverInfo: c.s.info(), Roots: c.s.fs.Roots(), DeviceID: c.device.ID, Terminal: c.s.Terminals != nil, Terminals: c.s.Terminals != nil, Drafts: true, Forks: true, ForkInWorktree: true,
-			Commit: c.s.Tasks != nil, Search: true, Rename: true, Unarchive: true, Devices: c.s.PairURLs != nil}, nil
+			Commit: c.s.Tasks != nil, Search: true, Rename: true, Unarchive: true, Devices: c.s.PairURLs != nil, ModelSwitch: true}, nil
 
 	case "device.unpair":
 		// The phone forgets this server: revoke its own token. The socket is
@@ -297,6 +304,11 @@ func (c *conn) dispatch(method string, raw json.RawMessage) (any, error) {
 
 	case "session.setMode":
 		return call(raw, func(p setModeParams) (any, error) { return nil, o.SetMode(ctx, p.SessionID, p.Mode) })
+
+	case "session.setModel":
+		return call(raw, func(p setModelParams) (any, error) {
+			return o.SetModel(ctx, p.SessionID, p.Harness, p.Model, p.Effort)
+		})
 
 	case "session.rename":
 		return call(raw, func(p renameParams) (any, error) { return o.Rename(ctx, p.SessionID, p.Title) })

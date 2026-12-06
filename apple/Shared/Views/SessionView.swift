@@ -32,6 +32,7 @@ struct SessionView: View {
     @State private var unarchiving = false
     @State private var error: String?
     @State private var showDiff = false
+    @State private var showModel = false
     @State private var showFork = false
     @State private var renaming: SessionRequest?
     @State private var showCommit = false
@@ -130,6 +131,12 @@ struct SessionView: View {
         .sheet(isPresented: $showCommit) {
             CommitView(connection: connection, sessionID: store.sessionID)
                 .appStyle()
+        }
+        .sheet(isPresented: $showModel) {
+            if let s = session {
+                ModelSwitchView(connection: connection, store: store, session: s)
+                    .appStyle()
+            }
         }
         .sheet(isPresented: $showFork) {
             if let s = session {
@@ -963,6 +970,23 @@ struct SessionView: View {
         }
     }
 
+    /// The agent, model and effort. When the server can change them, a tap
+    /// opens the picker. Permissions stay in the session menu.
+    @ViewBuilder
+    private func agentLine(_ s: Session) -> some View {
+        let line = HStack(spacing: 4) {
+            HarnessIcon(id: s.harness).imageScale(.small)
+            Text(subtitle(s))
+        }
+        if connection.switchesModel && !s.archived {
+            Button { showModel = true } label: { line }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Change the agent, model or effort")
+        } else {
+            line
+        }
+    }
+
     /// The line under the title: the project and branch, then the agent.
     private func titleDetails(_ s: Session, branch: Bool) -> some View {
         HStack(spacing: 4) {
@@ -970,8 +994,7 @@ struct SessionView: View {
                 Text(place).fontWeight(.medium)
                 Text("·")
             }
-            HarnessIcon(id: s.harness).imageScale(.small)
-            Text(subtitle(s))
+            agentLine(s)
             if let f = s.context?.fraction {
                 Text("·")
                 ContextGauge(fraction: f)

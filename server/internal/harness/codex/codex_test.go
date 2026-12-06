@@ -396,7 +396,7 @@ func TestModes(t *testing.T) {
 		{"full", true, "never", "user", off},
 		{"full", false, "never", "user", nil},
 	} {
-		p := r.modeParams(presets[tc.mode], tc.planned)
+		p := r.modeParams(presets[tc.mode], tc.planned, r.model, r.effort)
 		if p["approvalPolicy"] != tc.approval || p["approvalsReviewer"] != tc.reviewer || !reflect.DeepEqual(p["collaborationMode"], tc.collab) {
 			t.Errorf("%s (after plan: %v): %v", tc.mode, tc.planned, p)
 		}

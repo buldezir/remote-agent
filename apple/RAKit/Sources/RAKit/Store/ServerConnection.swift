@@ -575,6 +575,9 @@ public final class ServerConnection {
     /// Whether the server renames sessions (`session.rename`).
     public var renames: Bool { info?.rename == true }
 
+    /// The server changes a session's agent, model and effort (`session.setModel`).
+    public var switchesModel: Bool { info?.modelSwitch == true }
+
     /// Gives the session the user's title, which rad puts on one line and
     /// cuts at 120 characters, and its naming then leaves alone. "" gives the
     /// session back to rad, which names it from its first prompt again. The
