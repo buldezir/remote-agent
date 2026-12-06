@@ -120,7 +120,8 @@ fun ServerHomeView(
         ) {
             val active = sessions.activeSessions
             val archived = sessions.archivedSessions
-            LazyColumn(Modifier.fillMaxSize()) {
+            val listState = rememberTopKeepingListState()
+            LazyColumn(Modifier.fillMaxSize(), listState) {
                 banner(state, indexSynced, onRetry = { connection.retry() })
                 val attention = active.filter { it.status == SessionStatus.AWAITING_APPROVAL }
                 fun rows(list: List<Session>) = items(list, key = { it.id }) { s ->

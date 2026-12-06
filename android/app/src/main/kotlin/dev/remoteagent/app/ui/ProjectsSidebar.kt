@@ -69,7 +69,8 @@ fun ProjectsSidebar(servers: List<ServerState>, selection: SessionKey?, onOpenSe
         }
     }
 
-    LazyColumn(Modifier.fillMaxSize().testTag("sidebar")) {
+    val listState = rememberTopKeepingListState()
+    LazyColumn(Modifier.fillMaxSize().testTag("sidebar"), listState) {
         fun rows(list: List<ServerSession>) = items(list, key = { it.id }) { item ->
             // Under the project's name, as in a tree.
             SessionLink(

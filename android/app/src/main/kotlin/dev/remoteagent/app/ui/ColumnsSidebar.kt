@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -219,7 +218,7 @@ private fun SessionListColumn(
                 SearchableRows(servers, selection, onOpenResult, palette.base) {
                     SidebarRefresh(servers) {
                         // Each collection's list starts at its top.
-                        val state = key(collection) { rememberLazyListState() }
+                        val state = key(collection) { rememberTopKeepingListState() }
                         LazyColumn(Modifier.fillMaxSize().testTag("session-list"), state) {
                             items(items, key = { it.id }) { item ->
                                 SessionLink(

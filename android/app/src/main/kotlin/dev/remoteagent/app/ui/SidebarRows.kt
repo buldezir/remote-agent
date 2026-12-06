@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
@@ -25,6 +27,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -342,4 +345,30 @@ fun shortAge(
         s < 7 * 86_400 -> "${s / 86_400}d"
         else -> DateTimeFormatter.ofPattern(pattern, locale).format(at.atZone(zone))
     }
+}
+
+/**
+ * A session list's state that stays at its top as rows arrive above the
+ * first one. LazyColumn keeps the first row it shows in place when rows are
+ * inserted before it, so at launch, as each server's sessions sync above the
+ * Servers section, or above the sessions of a server that synced sooner, the
+ * list would end up scrolled far from the newest. A list at its very top
+ * stays there; one the user scrolled keeps its place.
+ *
+ * It runs each time the list's parent recomposes, as its rows change: a
+ * composable that returns a value never skips. (A Unit one would, given no
+ * parameter it reads.)
+ */
+// Lint flags reading the scroll position in composition, which this does without observing it.
+@Suppress("FrequentlyChangingValue")
+@Composable
+fun rememberTopKeepingListState(): LazyListState {
+    val state = rememberLazyListState()
+    // Read without observing, so that scrolling doesn't recompose the list's parent.
+    val atTop = Snapshot.withoutReadObservation {
+        !state.isScrollInProgress && state.firstVisibleItemIndex == 0 && state.firstVisibleItemScrollOffset == 0
+    }
+    // Before the list measures the new rows: the next measure puts the first row at the top.
+    if (atTop) state.requestScrollToItem(0)
+    return state
 }

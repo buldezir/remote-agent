@@ -64,7 +64,8 @@ fun InboxSidebar(servers: List<ServerState>, selection: SessionKey?, onOpenSessi
         if (selectionArchived) showArchived = true
     }
 
-    LazyColumn(Modifier.fillMaxSize().testTag("sidebar")) {
+    val listState = rememberTopKeepingListState()
+    LazyColumn(Modifier.fillMaxSize().testTag("sidebar"), listState) {
         fun rows(list: List<ServerSession>) = items(list, key = { it.id }) { item ->
             SessionLink(item, selected = item.key == selection, onOpen = onOpenSession, modifier = Modifier.animateItem()) {
                 InboxRow(item, showsServer)
