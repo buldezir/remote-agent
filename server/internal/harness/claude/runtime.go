@@ -231,6 +231,9 @@ func (r *runtime) Interrupt(ctx context.Context) error {
 // what it applied. A CLI that has no such request, or refuses it, takes
 // them only as it starts, and so does a default: Claude has no request
 // that clears a model or effort set earlier.
+//
+// The effort goes in as the settings key, effortLevel: Claude accepts other
+// keys without a word and leaves the effort as it was.
 func (r *runtime) SetModel(ctx context.Context, model, effort string) error {
 	if model == "" || effort == "" {
 		return harness.ErrReopen
@@ -240,7 +243,7 @@ func (r *runtime) SetModel(ctx context.Context, model, effort string) error {
 	if _, err := r.conn.request(ctx, map[string]any{"subtype": "set_model", "model": model}); err != nil {
 		return harness.ErrReopen
 	}
-	if _, err := r.conn.request(ctx, map[string]any{"subtype": "apply_flag_settings", "settings": map[string]any{"effort": effort}}); err != nil {
+	if _, err := r.conn.request(ctx, map[string]any{"subtype": "apply_flag_settings", "settings": map[string]any{"effortLevel": effort}}); err != nil {
 		return harness.ErrReopen
 	}
 	if !r.reportModel(ctx, r.init) {

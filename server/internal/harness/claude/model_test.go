@@ -15,7 +15,7 @@ func TestSetModel(t *testing.T) {
 	path := prefixTranscript(t, "testdata/compact.ndjson", 8, `
 {"dir":"out","frame":{"type":"control_request","request_id":"req_4","request":{"subtype":"set_model","model":"claude-opus-5-5"}}}
 {"dir":"in","frame":{"type":"control_response","response":{"subtype":"success","request_id":"req_4","response":{}}}}
-{"dir":"out","frame":{"type":"control_request","request_id":"req_5","request":{"subtype":"apply_flag_settings","settings":{"effort":"low"}}}}
+{"dir":"out","frame":{"type":"control_request","request_id":"req_5","request":{"subtype":"apply_flag_settings","settings":{"effortLevel":"low"}}}}
 {"dir":"in","frame":{"type":"control_response","response":{"subtype":"success","request_id":"req_5","response":{}}}}
 {"dir":"out","frame":{"type":"control_request","request_id":"req_6","request":{"subtype":"get_settings"}}}
 {"dir":"in","frame":{"type":"control_response","response":{"subtype":"success","request_id":"req_6","response":{"applied":{"model":"claude-opus-5-5","effort":"low"}}}}}
